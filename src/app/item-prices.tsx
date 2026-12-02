@@ -188,16 +188,10 @@ export default function ItemPricesScreen() {
                   Latest prices, cheapest first
                 </Text>
               </View>
-
-              <View style={styles.shopCountBadge}>
-                <Text style={styles.shopCountText}>
-                  {sortedShops.length} shops
-                </Text>
-              </View>
             </View>
 
             {sortedShops.length > 0 ? (
-              sortedShops.map((shop, index) => {
+              sortedShops.map((shop) => {
                 const flagged = isAboveUsualPrice(shop);
 
                 return (
@@ -240,19 +234,6 @@ export default function ItemPricesScreen() {
                         </Text>
                       </View>
                     )}
-
-                    {index === 0 && (
-                      <View style={styles.cheapestLabel}>
-                        <Ionicons
-                          name="checkmark-circle-outline"
-                          size={15}
-                          color="#187443"
-                        />
-                        <Text style={styles.cheapestText}>
-                          Cheapest shop
-                        </Text>
-                      </View>
-                    )}
                   </View>
                 );
               })
@@ -272,15 +253,6 @@ export default function ItemPricesScreen() {
             <Ionicons name="add-circle-outline" size={20} color={colors.white} />
             <Text style={styles.reportButtonText}>Report a Price</Text>
           </Pressable>
-
-          <View style={styles.footer}>
-            <Text style={styles.footerLogo}>
-              MolTol<Text style={styles.brandDot}>.</Text>
-            </Text>
-            <Text style={styles.footerText}>
-              Together, making local market prices more transparent.
-            </Text>
-          </View>
         </ScrollView>
       </View>
     </SafeAreaView>
@@ -435,17 +407,6 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     marginTop: 4,
   },
-  shopCountBadge: {
-    backgroundColor: colors.lightBlue,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderRadius: 20,
-  },
-  shopCountText: {
-    fontSize: 11,
-    color: colors.secondary,
-    fontWeight: '700',
-  },
   shopCard: {
     backgroundColor: colors.white,
     borderWidth: 1,
@@ -510,22 +471,6 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '700',
   },
-  cheapestLabel: {
-    alignSelf: 'flex-start',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: '#DDF5E7',
-    paddingHorizontal: 9,
-    paddingVertical: 6,
-    borderRadius: 6,
-    marginTop: 11,
-  },
-  cheapestText: {
-    color: '#187443',
-    fontSize: 10,
-    fontWeight: '700',
-  },
   emptyState: {
     backgroundColor: colors.white,
     borderWidth: 1,
@@ -556,25 +501,4 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: colors.white,
   },
-  footer: {
-    width: '100%',
-    maxWidth: MaxContentWidth,
-    alignItems: 'center',
-    paddingTop: Spacing.five,
-  },
-  footerLogo: {
-    fontSize: 22,
-    fontWeight: '800',
-    color: colors.primary,
-  },
-  brandDot: {
-    color: colors.accent,
-  },
-  footerText: {
-    fontSize: 11,
-    color: colors.textSecondary,
-    textAlign: 'center',
-    marginTop: 7,
-  },
 });
-    

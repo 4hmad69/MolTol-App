@@ -32,6 +32,13 @@ const groceryItems = [
   'Tomatoes',
 ];
 
+const shops = [
+  'Al Madina Store',
+  'Local Grocery Store',
+  'Fresh Mart',
+  'City General Store',
+];
+
 export default function ReportPriceScreen() {
   const router = useRouter();
 
@@ -41,9 +48,44 @@ export default function ReportPriceScreen() {
   }>();
 
   const [selectedItem, setSelectedItem] = useState(item || '');
-  const [shopName, setShopName] = useState('');
+  const [selectedShop, setSelectedShop] = useState('');
+  const [newShopName, setNewShopName] = useState('');
   const [quantity, setQuantity] = useState('1 kg');
   const [price, setPrice] = useState('');
+
+  const isOtherShop = selectedShop === 'Other Shop';
+
+  const getPricePerUnit = () => {
+    const quantityMatch = quantity.trim().match(/^(\d+(\.\d+)?)\s*(kg|kgs|kilograms?|g|grams?|l|litres?|liters?|ml|millilitres?|milliliters?)$/i);
+
+    if (!quantityMatch) {
+      return null;
+    }
+
+    const amount = Number(quantityMatch[1]);
+    const unit = quantityMatch[3].toLowerCase();
+
+    if (!Number.isFinite(amount) || amount <= 0) {
+      return null;
+    }
+
+    let normalizedQuantity = amount;
+    let displayUnit = 'kg';
+
+    if (['g', 'gram', 'grams'].includes(unit)) {
+      normalizedQuantity = amount / 1000;
+    } else if (['ml', 'millilitre', 'millilitres', 'milliliter', 'milliliters'].includes(unit)) {
+      normalizedQuantity = amount / 1000;
+      displayUnit = 'litre';
+    } else if (['l', 'litre', 'litres', 'liter', 'liters'].includes(unit)) {
+      displayUnit = 'litre';
+    }
+
+    return {
+      value: Number(price) / normalizedQuantity,
+      unit: displayUnit,
+    };
+  };
 
   const handleSubmit = () => {
     if (!selectedItem) {
@@ -51,7 +93,12 @@ export default function ReportPriceScreen() {
       return;
     }
 
-    if (!shopName.trim()) {
+    if (!selectedShop) {
+      Alert.alert('Missing Information', 'Please select a shop.');
+      return;
+    }
+
+    if (isOtherShop && !newShopName.trim()) {
       Alert.alert('Missing Information', 'Please enter the shop name.');
       return;
     }
@@ -66,13 +113,25 @@ export default function ReportPriceScreen() {
       return;
     }
 
+    const calculatedPrice = getPricePerUnit();
+
+    if (!calculatedPrice) {
+      Alert.alert(
+        'Invalid Quantity',
+        'Enter quantity in a supported format, such as 1 kg, 500 g, 1 litre or 500 ml.'
+      );
+      return;
+    }
+
+    const shop = isOtherShop ? newShopName.trim() : selectedShop;
+
     Alert.alert(
-      'Price Report Submitted',
-      'Thank you! Your price report has been submitted successfully.',
+      'Report sent',
+      `Your price report has been submitted successfully.\n\nItem: ${selectedItem}\nShop: ${shop}\nPrice paid: Rs. ${Number(price).toLocaleString('en-PK')}\nCalculated price: Rs. ${calculatedPrice.value.toLocaleString('en-PK', { maximumFractionDigits: 2 })} per ${calculatedPrice.unit}`,
       [
         {
           text: 'OK',
-          onPress: () => router.back(),
+          onPress: () => router.replace('/'),
         },
       ]
     );
@@ -143,24 +202,69 @@ export default function ReportPriceScreen() {
             </View>
 
             <Text style={styles.label}>Shop Name</Text>
-            <View style={styles.inputContainer}>
-              <Ionicons name="storefront-outline" size={20} color={colors.muted} />
-              <TextInput
-                style={styles.input}
-                placeholder="Enter shop name"
-                placeholderTextColor={colors.muted}
-                value={shopName}
-                onChangeText={setShopName}
-                autoCapitalize="words"
-              />
+            <View style={styles.itemsContainer}>
+              {shops.map((shop) => {
+                const isSelected = selectedShop === shop;
+
+                return (
+                  <Pressable
+                    key={shop}
+                    onPress={() => setSelectedShop(shop)}
+                    style={[
+                      styles.itemChip,
+                      isSelected && styles.selectedItemChip,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.itemChipText,
+                        isSelected && styles.selectedItemChipText,
+                      ]}
+                    >
+                      {shop}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+
+              <Pressable
+                onPress={() => setSelectedShop('Other Shop')}
+                style={[
+                  styles.itemChip,
+                  isOtherShop && styles.selectedItemChip,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.itemChipText,
+                    isOtherShop && styles.selectedItemChipText,
+                  ]}
+                >
+                  Other Shop
+                </Text>
+              </Pressable>
             </View>
+
+            {isOtherShop && (
+              <View style={styles.inputContainer}>
+                <Ionicons name="storefront-outline" size={20} color={colors.muted} />
+                <TextInput
+                  style={styles.input}
+                  placeholder="Enter new shop name"
+                  placeholderTextColor={colors.muted}
+                  value={newShopName}
+                  onChangeText={setNewShopName}
+                  autoCapitalize="words"
+                />
+              </View>
+            )}
 
             <Text style={styles.label}>Quantity</Text>
             <View style={styles.inputContainer}>
               <Ionicons name="scale-outline" size={20} color={colors.muted} />
               <TextInput
                 style={styles.input}
-                placeholder="e.g. 1 kg, 5 litres"
+                placeholder="e.g. 1 kg, 500 g, 1 litre"
                 placeholderTextColor={colors.muted}
                 value={quantity}
                 onChangeText={setQuantity}
@@ -182,7 +286,7 @@ export default function ReportPriceScreen() {
 
             <Pressable style={styles.submitButton} onPress={handleSubmit}>
               <Ionicons name="send-outline" size={19} color={colors.white} />
-              <Text style={styles.submitButtonText}>Send Price Report</Text>
+              <Text style={styles.submitButtonText}>Send</Text>
             </Pressable>
 
             <Text style={styles.note}>
@@ -309,6 +413,7 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     borderRadius: 9,
     backgroundColor: colors.white,
+    marginTop: 12,
   },
   input: {
     flex: 1,
