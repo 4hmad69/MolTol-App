@@ -75,6 +75,16 @@ export default function HomeScreen() {
     router.push('/choose-area');
   };
 
+  const openItemPrices = (itemName: string) => {
+    router.push({
+      pathname: '/item-prices',
+      params: {
+        item: itemName,
+        area: selectedArea,
+      },
+    });
+  };
+
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <ScrollView
@@ -223,7 +233,7 @@ export default function HomeScreen() {
             <Pressable
               key={item.name}
               style={styles.priceCard}
-              onPress={openCompare}
+              onPress={() => openItemPrices(item.name)}
             >
               <View style={styles.priceInfo}>
                 <Text style={styles.productName}>{item.name}</Text>
