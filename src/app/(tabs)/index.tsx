@@ -16,60 +16,81 @@ import { Colors, MaxContentWidth, Spacing } from '@/constants/theme';
 const colors = Colors.light;
 
 const categories = [
-  { name: 'Flour & Grains', icon: 'barley' },
-  { name: 'Cooking Essentials', icon: 'pot-steam-outline' },
-  { name: 'Dairy & Eggs', icon: 'cow' },
-  { name: 'Fruits & Vegetables', icon: 'food-apple-outline' },
-  { name: 'Meat & Poultry', icon: 'food-drumstick-outline' },
-  { name: 'Beverages', icon: 'cup-water' },
-  { name: 'Household Items', icon: 'spray-bottle' },
-];
+  {
+    name: 'Flour & Grains',
+    icon: 'barley',
+    item: 'Wheat Flour',
+  },
+  {
+    name: 'Cooking Essentials',
+    icon: 'pot-steam-outline',
+    item: 'Cooking Oil',
+  },
+  {
+    name: 'Dairy & Eggs',
+    icon: 'cow',
+    item: 'Fresh Milk',
+  },
+  {
+    name: 'Fruits & Vegetables',
+    icon: 'food-apple-outline',
+    item: 'Bananas',
+  },
+  {
+    name: 'Meat & Poultry',
+    icon: 'food-drumstick-outline',
+    item: 'Chicken',
+  },
+  {
+    name: 'Beverages',
+    icon: 'cup-water',
+    item: 'Mineral Water',
+  },
+  {
+    name: 'Household Items',
+    icon: 'spray-bottle',
+    item: 'Dishwashing Liquid',
+  },
+] as const;
 
 const featuredPrices = [
   {
     name: 'Wheat Flour',
     unit: '1 kg',
-    shop: 'Local Grocery Store',
-    area: 'Johar Town',
     price: 'Rs. 160',
   },
   {
     name: 'Sugar',
     unit: '1 kg',
-    shop: 'Al Madina Store',
-    area: 'Model Town',
     price: 'Rs. 175',
   },
   {
     name: 'Cooking Oil',
     unit: '1 litre',
-    shop: 'Fresh Mart',
-    area: 'Garden Town',
     price: 'Rs. 540',
   },
   {
     name: 'Basmati Rice',
     unit: '1 kg',
-    shop: 'City General Store',
-    area: 'Township',
     price: 'Rs. 320',
+  },
+  {
+    name: 'Fresh Milk',
+    unit: '1 litre',
+    price: 'Rs. 230',
   },
 ];
 
 export default function HomeScreen() {
   const router = useRouter();
   const { area } = useLocalSearchParams<{ area?: string }>();
-  const [selectedArea, setSelectedArea] = useState(area || 'All Areas');
+  const [selectedArea, setSelectedArea] = useState(area || 'Johar Town');
 
   useEffect(() => {
     if (area) {
       setSelectedArea(area);
     }
   }, [area]);
-
-  const openCompare = () => {
-    router.navigate('/explore');
-  };
 
   const openChooseArea = () => {
     router.push('/choose-area');
@@ -80,6 +101,15 @@ export default function HomeScreen() {
       pathname: '/item-prices',
       params: {
         item: itemName,
+        area: selectedArea,
+      },
+    });
+  };
+
+  const openReportPrice = () => {
+    router.push({
+      pathname: '/report-price',
+      params: {
         area: selectedArea,
       },
     });
@@ -111,41 +141,10 @@ export default function HomeScreen() {
           </View>
         </View>
 
-        <View style={styles.hero}>
-          <View style={styles.heroBadge}>
-            <Text style={styles.heroBadgeText}>
-              SMART SHOPPING STARTS HERE
-            </Text>
-          </View>
-
-          <Text style={styles.heroTitle}>
-            Compare Prices.{'\n'}
-            <Text style={styles.heroTitleBlue}>Shop Smarter.</Text>
-          </Text>
-
-          <Text style={styles.heroDescription}>
-            Find and compare everyday grocery prices from local markets. Make
-            informed shopping decisions and get better value for your money.
-          </Text>
-
-          <Pressable style={styles.primaryButton} onPress={openCompare}>
-            <Text style={styles.primaryButtonText}>Explore Prices</Text>
-            <Ionicons
-              name="arrow-forward-outline"
-              size={19}
-              color={colors.white}
-            />
-          </Pressable>
-
-          <Text style={styles.heroFootnote}>
-            Compare everyday essentials across local shops
-          </Text>
-        </View>
-
         <View style={styles.areaSection}>
-          <Text style={styles.sectionTitle}>Find Prices Near You</Text>
+          <Text style={styles.sectionTitle}>Your Area</Text>
           <Text style={styles.sectionSubtitle}>
-            Choose your area to explore local market prices.
+            Select your neighbourhood to see local prices.
           </Text>
 
           <Pressable
@@ -167,29 +166,16 @@ export default function HomeScreen() {
               color={colors.secondary}
             />
           </Pressable>
-
-          <Pressable style={styles.outlineButton} onPress={openCompare}>
-            <Text style={styles.outlineButtonText}>Explore Market Prices</Text>
-            <Ionicons
-              name="arrow-forward-outline"
-              size={18}
-              color={colors.secondary}
-            />
-          </Pressable>
         </View>
 
         <View style={styles.section}>
           <View style={styles.sectionHeadingRow}>
             <View>
-              <Text style={styles.sectionTitle}>Explore Categories</Text>
+              <Text style={styles.sectionTitle}>Categories</Text>
               <Text style={styles.sectionSubtitle}>
-                Find prices by product category.
+                Browse prices by grocery category.
               </Text>
             </View>
-
-            <Pressable onPress={openCompare}>
-              <Text style={styles.seeAll}>See all</Text>
-            </Pressable>
           </View>
 
           <View style={styles.categoryGrid}>
@@ -197,19 +183,19 @@ export default function HomeScreen() {
               <Pressable
                 key={category.name}
                 style={styles.categoryCard}
-                onPress={openCompare}
+                onPress={() => openItemPrices(category.item)}
               >
                 <View style={styles.categoryIcon}>
                   <MaterialCommunityIcons
-                    name={
-                      category.icon as keyof typeof MaterialCommunityIcons.glyphMap
-                    }
-                    size={27}
+                    name={category.icon}
+                    size={29}
                     color={colors.secondary}
                   />
                 </View>
 
-                <Text style={styles.categoryName}>{category.name}</Text>
+                <Text style={styles.categoryName}>
+                  {category.name}
+                </Text>
               </Pressable>
             ))}
           </View>
@@ -218,15 +204,11 @@ export default function HomeScreen() {
         <View style={styles.section}>
           <View style={styles.sectionHeadingRow}>
             <View>
-              <Text style={styles.sectionTitle}>Compare Local Prices</Text>
+              <Text style={styles.sectionTitle}>Grocery Prices</Text>
               <Text style={styles.sectionSubtitle}>
-                Everyday essentials from local shops.
+                Usual prices in {selectedArea}.
               </Text>
             </View>
-
-            <Pressable onPress={openCompare}>
-              <Text style={styles.seeAll}>View all</Text>
-            </Pressable>
           </View>
 
           {featuredPrices.map((item) => (
@@ -238,65 +220,33 @@ export default function HomeScreen() {
               <View style={styles.priceInfo}>
                 <Text style={styles.productName}>{item.name}</Text>
                 <Text style={styles.productUnit}>{item.unit}</Text>
-                <Text style={styles.shopName}>{item.shop}</Text>
-
-                <View style={styles.shopAreaRow}>
-                  <Ionicons
-                    name="location-outline"
-                    size={14}
-                    color={colors.textSecondary}
-                  />
-                  <Text style={styles.shopArea}>{item.area}</Text>
-                </View>
               </View>
 
               <View style={styles.priceRight}>
+                <Text style={styles.priceLabel}>Usual price</Text>
                 <Text style={styles.price}>{item.price}</Text>
                 <Text style={styles.priceUnit}>per {item.unit}</Text>
               </View>
+
+              <Ionicons
+                name="chevron-forward"
+                size={18}
+                color={colors.textSecondary}
+              />
             </Pressable>
           ))}
 
-          <Pressable style={styles.primaryButton} onPress={openCompare}>
-            <Text style={styles.primaryButtonText}>Compare All Prices</Text>
+          <Pressable
+            style={styles.primaryButton}
+            onPress={openReportPrice}
+          >
             <Ionicons
-              name="arrow-forward-outline"
+              name="add-circle-outline"
               size={19}
               color={colors.white}
             />
+            <Text style={styles.primaryButtonText}>Report a Price</Text>
           </Pressable>
-        </View>
-
-        <View style={styles.joinCard}>
-          <Text style={styles.joinTitle}>Help Your Community</Text>
-          <Text style={styles.joinDescription}>
-            Join MolTol and share local grocery prices to help everyone shop
-            smarter.
-          </Text>
-
-          <Pressable
-            style={styles.joinButton}
-            onPress={() => router.push('/login')}
-          >
-            <Text style={styles.joinButtonText}>Join MolTol</Text>
-            <Ionicons
-              name="arrow-forward-outline"
-              size={17}
-              color={colors.primary}
-            />
-          </Pressable>
-        </View>
-
-        <View style={styles.footer}>
-          <Text style={styles.footerLogo}>
-            MolTol<Text style={styles.brandDot}>.</Text>
-          </Text>
-          <Text style={styles.footerText}>
-            Together, making local market prices more transparent.
-          </Text>
-          <Text style={styles.copyright}>
-            © 2026 MolTol. All rights reserved.
-          </Text>
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -347,63 +297,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  hero: {
-    width: '100%',
-    maxWidth: MaxContentWidth,
-    backgroundColor: colors.lightBlue,
-    paddingHorizontal: Spacing.four,
-    paddingVertical: 38,
-  },
-  heroBadge: {
-    alignSelf: 'flex-start',
-    backgroundColor: colors.white,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 20,
-    marginBottom: Spacing.three,
-  },
-  heroBadgeText: {
-    fontSize: 10,
-    fontWeight: '700',
-    color: colors.secondary,
-    letterSpacing: 0.6,
-  },
-  heroTitle: {
-    fontSize: 35,
-    lineHeight: 43,
-    fontWeight: '800',
-    color: colors.primary,
-  },
-  heroTitleBlue: {
-    color: colors.secondary,
-  },
-  heroDescription: {
-    fontSize: 14,
-    lineHeight: 23,
-    color: colors.textSecondary,
-    marginTop: Spacing.three,
-    marginBottom: Spacing.four,
-  },
-  primaryButton: {
-    backgroundColor: colors.secondary,
-    paddingVertical: 14,
-    paddingHorizontal: 22,
-    borderRadius: 9,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 9,
-  },
-  primaryButtonText: {
-    color: colors.white,
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  heroFootnote: {
-    fontSize: 11,
-    color: colors.textSecondary,
-    marginTop: Spacing.three,
-  },
   areaSection: {
     width: '100%',
     maxWidth: MaxContentWidth,
@@ -446,53 +339,33 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
   },
-  outlineButton: {
-    borderWidth: 1,
-    borderColor: colors.secondary,
-    padding: 13,
-    borderRadius: 9,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    marginTop: Spacing.three,
-  },
-  outlineButtonText: {
-    color: colors.secondary,
-    fontWeight: '700',
-    fontSize: 13,
-  },
   sectionHeadingRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: Spacing.three,
   },
-  seeAll: {
-    color: colors.secondary,
-    fontSize: 12,
-    fontWeight: '700',
-  },
   categoryGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     justifyContent: 'space-between',
-    gap: 10,
+    gap: 11,
   },
   categoryCard: {
     width: '48%',
-    minHeight: 112,
+    minHeight: 115,
     backgroundColor: colors.white,
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: 12,
-    padding: 13,
+    alignItems: 'center',
     justifyContent: 'center',
+    padding: 12,
   },
   categoryIcon: {
-    width: 45,
-    height: 45,
-    borderRadius: 12,
+    width: 49,
+    height: 49,
+    borderRadius: 14,
     backgroundColor: colors.lightBlue,
     alignItems: 'center',
     justifyContent: 'center',
@@ -502,6 +375,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
     color: colors.primary,
+    textAlign: 'center',
   },
   priceCard: {
     backgroundColor: colors.white,
@@ -528,90 +402,39 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     marginTop: 3,
   },
-  shopName: {
-    fontSize: 12,
-    color: colors.text,
-    marginTop: 9,
-  },
-  shopAreaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    marginTop: 4,
-  },
-  shopArea: {
-    fontSize: 11,
-    color: colors.textSecondary,
-  },
   priceRight: {
     alignItems: 'flex-end',
+    marginRight: 10,
+  },
+  priceLabel: {
+    fontSize: 10,
+    color: colors.textSecondary,
   },
   price: {
     fontSize: 18,
     fontWeight: '800',
     color: colors.secondary,
+    marginTop: 3,
   },
   priceUnit: {
     fontSize: 10,
     color: colors.textSecondary,
     marginTop: 4,
   },
-  joinCard: {
-    width: '92%',
-    maxWidth: MaxContentWidth,
-    backgroundColor: colors.primary,
-    borderRadius: 14,
-    padding: Spacing.four,
-    marginTop: Spacing.three,
-  },
-  joinTitle: {
-    fontSize: 20,
-    fontWeight: '800',
-    color: colors.white,
-  },
-  joinDescription: {
-    fontSize: 13,
-    lineHeight: 21,
-    color: '#D3DFED',
-    marginTop: 9,
-    marginBottom: Spacing.three,
-  },
-  joinButton: {
-    backgroundColor: colors.accent,
-    alignSelf: 'flex-start',
+  primaryButton: {
+    backgroundColor: colors.secondary,
+    paddingVertical: 14,
     paddingHorizontal: 22,
-    paddingVertical: 12,
-    borderRadius: 8,
+    borderRadius: 9,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    justifyContent: 'center',
+    gap: 9,
+    marginTop: Spacing.three,
   },
-  joinButtonText: {
-    color: colors.primary,
-    fontWeight: '800',
-    fontSize: 13,
-  },
-  footer: {
-    width: '100%',
-    maxWidth: MaxContentWidth,
-    alignItems: 'center',
-    paddingHorizontal: Spacing.four,
-    paddingTop: Spacing.five,
-  },
-  footerLogo: {
-    fontSize: 22,
-    fontWeight: '800',
-    color: colors.primary,
-  },
-  footerText: {
-    fontSize: 11,
-    color: colors.textSecondary,
-    textAlign: 'center',
-    marginTop: 7,
-  },
-  copyright: {
-    fontSize: 10,
-    color: colors.textSecondary,
-    marginTop: 12,
+  primaryButtonText: {
+    color: colors.white,
+    fontSize: 14,
+    fontWeight: '700',
   },
 });
