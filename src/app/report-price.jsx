@@ -1,7 +1,6 @@
-
-import { Ionicons } from '@expo/vector-icons';
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useState } from 'react';
+import { Ionicons } from "@expo/vector-icons";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { useState } from "react";
 import {
   Alert,
   KeyboardAvoidingView,
@@ -13,50 +12,50 @@ import {
   Text,
   TextInput,
   View,
-} from 'react-native';
+} from "react-native";
 
-import { Colors } from '@/constants/theme';
+import { Colors } from "@/constants/theme";
 
 const colors = Colors.light;
 
 const groceryItems = [
-  'Wheat Flour',
-  'Sugar',
-  'Cooking Oil',
-  'Basmati Rice',
-  'Fresh Milk',
-  'Eggs',
-  'Chicken',
-  'Potatoes',
-  'Onions',
-  'Tomatoes',
+  "Wheat Flour",
+  "Sugar",
+  "Cooking Oil",
+  "Basmati Rice",
+  "Fresh Milk",
+  "Eggs",
+  "Chicken",
+  "Potatoes",
+  "Onions",
+  "Tomatoes",
 ];
 
 const shops = [
-  'Al Madina Store',
-  'Local Grocery Store',
-  'Fresh Mart',
-  'City General Store',
+  "Al Madina Store",
+  "Local Grocery Store",
+  "Fresh Mart",
+  "City General Store",
 ];
 
 export default function ReportPriceScreen() {
   const router = useRouter();
+  const { item, area } = useLocalSearchParams();
 
-  const { item, area } = useLocalSearchParams<{
-    item?: string;
-    area?: string;
-  }>();
+  const [selectedItem, setSelectedItem] = useState(item || "");
+  const [selectedShop, setSelectedShop] = useState("");
+  const [newShopName, setNewShopName] = useState("");
+  const [quantity, setQuantity] = useState("1 kg");
+  const [price, setPrice] = useState("");
 
-  const [selectedItem, setSelectedItem] = useState(item || '');
-  const [selectedShop, setSelectedShop] = useState('');
-  const [newShopName, setNewShopName] = useState('');
-  const [quantity, setQuantity] = useState('1 kg');
-  const [price, setPrice] = useState('');
-
-  const isOtherShop = selectedShop === 'Other Shop';
+  const isOtherShop = selectedShop === "Other Shop";
 
   const getPricePerUnit = () => {
-    const quantityMatch = quantity.trim().match(/^(\d+(\.\d+)?)\s*(kg|kgs|kilograms?|g|grams?|l|litres?|liters?|ml|millilitres?|milliliters?)$/i);
+    const quantityMatch = quantity
+      .trim()
+      .match(
+        /^(\d+(\.\d+)?)\s*(kg|kgs|kilograms?|g|grams?|l|litres?|liters?|ml|millilitres?|milliliters?)$/i,
+      );
 
     if (!quantityMatch) {
       return null;
@@ -70,15 +69,19 @@ export default function ReportPriceScreen() {
     }
 
     let normalizedQuantity = amount;
-    let displayUnit = 'kg';
+    let displayUnit = "kg";
 
-    if (['g', 'gram', 'grams'].includes(unit)) {
+    if (["g", "gram", "grams"].includes(unit)) {
       normalizedQuantity = amount / 1000;
-    } else if (['ml', 'millilitre', 'millilitres', 'milliliter', 'milliliters'].includes(unit)) {
+    } else if (
+      ["ml", "millilitre", "millilitres", "milliliter", "milliliters"].includes(
+        unit,
+      )
+    ) {
       normalizedQuantity = amount / 1000;
-      displayUnit = 'litre';
-    } else if (['l', 'litre', 'litres', 'liter', 'liters'].includes(unit)) {
-      displayUnit = 'litre';
+      displayUnit = "litre";
+    } else if (["l", "litre", "litres", "liter", "liters"].includes(unit)) {
+      displayUnit = "litre";
     }
 
     return {
@@ -89,27 +92,34 @@ export default function ReportPriceScreen() {
 
   const handleSubmit = () => {
     if (!selectedItem) {
-      Alert.alert('Missing Information', 'Please select a grocery item.');
+      Alert.alert("Missing Information", "Please select a grocery item.");
       return;
     }
 
     if (!selectedShop) {
-      Alert.alert('Missing Information', 'Please select a shop.');
+      Alert.alert("Missing Information", "Please select a shop.");
       return;
     }
 
     if (isOtherShop && !newShopName.trim()) {
-      Alert.alert('Missing Information', 'Please enter the shop name.');
+      Alert.alert("Missing Information", "Please enter the shop name.");
       return;
     }
 
     if (!quantity.trim()) {
-      Alert.alert('Missing Information', 'Please enter the quantity.');
+      Alert.alert("Missing Information", "Please enter the quantity.");
       return;
     }
 
-    if (!price.trim() || !Number.isFinite(Number(price)) || Number(price) <= 0) {
-      Alert.alert('Invalid Price', 'Please enter a valid price greater than zero.');
+    if (
+      !price.trim() ||
+      !Number.isFinite(Number(price)) ||
+      Number(price) <= 0
+    ) {
+      Alert.alert(
+        "Invalid Price",
+        "Please enter a valid price greater than zero.",
+      );
       return;
     }
 
@@ -117,8 +127,8 @@ export default function ReportPriceScreen() {
 
     if (!calculatedPrice) {
       Alert.alert(
-        'Invalid Quantity',
-        'Enter quantity in a supported format, such as 1 kg, 500 g, 1 litre or 500 ml.'
+        "Invalid Quantity",
+        "Enter quantity in a supported format, such as 1 kg, 500 g, 1 litre or 500 ml.",
       );
       return;
     }
@@ -126,14 +136,18 @@ export default function ReportPriceScreen() {
     const shop = isOtherShop ? newShopName.trim() : selectedShop;
 
     Alert.alert(
-      'Report sent',
-      `Your price report has been submitted successfully.\n\nItem: ${selectedItem}\nShop: ${shop}\nPrice paid: Rs. ${Number(price).toLocaleString('en-PK')}\nCalculated price: Rs. ${calculatedPrice.value.toLocaleString('en-PK', { maximumFractionDigits: 2 })} per ${calculatedPrice.unit}`,
+      "Report sent",
+      `Your price report has been submitted successfully.\n\nItem: ${selectedItem}\nShop: ${shop}\nPrice paid: Rs. ${Number(price).toLocaleString("en-PK")}\nCalculated price: Rs. ${calculatedPrice.value.toLocaleString("en-PK", { maximumFractionDigits: 2 })} per ${calculatedPrice.unit}`,
       [
         {
-          text: 'OK',
-          onPress: () => router.replace('/'),
+          text: "OK",
+          onPress: () =>
+            router.replace({
+              pathname: "/",
+              params: { area: area || "All Areas" },
+            }),
         },
-      ]
+      ],
     );
   };
 
@@ -141,7 +155,7 @@ export default function ReportPriceScreen() {
     <SafeAreaView style={styles.safeArea}>
       <KeyboardAvoidingView
         style={styles.keyboardView}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
         <ScrollView
           contentContainerStyle={styles.scrollContent}
@@ -163,7 +177,11 @@ export default function ReportPriceScreen() {
 
           {area ? (
             <View style={styles.areaCard}>
-              <Ionicons name="location-outline" size={19} color={colors.secondary} />
+              <Ionicons
+                name="location-outline"
+                size={19}
+                color={colors.secondary}
+              />
               <Text style={styles.areaText}>Your area: {area}</Text>
             </View>
           ) : null}
@@ -228,7 +246,7 @@ export default function ReportPriceScreen() {
               })}
 
               <Pressable
-                onPress={() => setSelectedShop('Other Shop')}
+                onPress={() => setSelectedShop("Other Shop")}
                 style={[
                   styles.itemChip,
                   isOtherShop && styles.selectedItemChip,
@@ -247,7 +265,11 @@ export default function ReportPriceScreen() {
 
             {isOtherShop && (
               <View style={styles.inputContainer}>
-                <Ionicons name="storefront-outline" size={20} color={colors.muted} />
+                <Ionicons
+                  name="storefront-outline"
+                  size={20}
+                  color={colors.muted}
+                />
                 <TextInput
                   style={styles.input}
                   placeholder="Enter new shop name"
@@ -312,8 +334,8 @@ const styles = StyleSheet.create({
     paddingBottom: 35,
   },
   header: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: 14,
     marginBottom: 22,
   },
@@ -322,14 +344,14 @@ const styles = StyleSheet.create({
     height: 42,
     borderRadius: 12,
     backgroundColor: colors.white,
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
     borderWidth: 1,
     borderColor: colors.border,
   },
   headerTitle: {
     fontSize: 22,
-    fontWeight: '700',
+    fontWeight: "700",
     color: colors.primary,
   },
   headerSubtitle: {
@@ -338,8 +360,8 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   areaCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: 9,
     backgroundColor: colors.lightBlue,
     padding: 13,
@@ -348,7 +370,7 @@ const styles = StyleSheet.create({
   },
   areaText: {
     fontSize: 14,
-    fontWeight: '600',
+    fontWeight: "600",
     color: colors.primary,
   },
   formCard: {
@@ -360,7 +382,7 @@ const styles = StyleSheet.create({
   },
   sectionTitle: {
     fontSize: 19,
-    fontWeight: '700',
+    fontWeight: "700",
     color: colors.primary,
   },
   sectionDescription: {
@@ -372,14 +394,14 @@ const styles = StyleSheet.create({
   },
   label: {
     fontSize: 14,
-    fontWeight: '600',
+    fontWeight: "600",
     color: colors.text,
     marginBottom: 10,
     marginTop: 16,
   },
   itemsContainer: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
+    flexDirection: "row",
+    flexWrap: "wrap",
     gap: 9,
   },
   itemChip: {
@@ -397,16 +419,16 @@ const styles = StyleSheet.create({
   itemChipText: {
     fontSize: 12,
     color: colors.text,
-    fontWeight: '500',
+    fontWeight: "500",
   },
   selectedItemChipText: {
     color: colors.primary,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   inputContainer: {
     minHeight: 50,
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: 11,
     paddingHorizontal: 13,
     borderWidth: 1,
@@ -423,26 +445,26 @@ const styles = StyleSheet.create({
   },
   currency: {
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: "700",
     color: colors.primary,
   },
   submitButton: {
     minHeight: 52,
     backgroundColor: colors.primary,
     borderRadius: 9,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
     gap: 10,
     marginTop: 28,
   },
   submitButtonText: {
     color: colors.white,
     fontSize: 15,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   note: {
-    textAlign: 'center',
+    textAlign: "center",
     color: colors.muted,
     fontSize: 12,
     marginTop: 14,

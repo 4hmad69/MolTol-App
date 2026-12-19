@@ -1,90 +1,83 @@
+import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { useEffect, useState } from "react";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 
-import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
-import {
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-
-import { Colors, MaxContentWidth, Spacing } from '@/constants/theme';
+import { Colors, MaxContentWidth, Spacing } from "@/constants/theme";
 
 const colors = Colors.light;
 
 const categories = [
   {
-    name: 'Flour & Grains',
-    icon: 'barley',
-    item: 'Wheat Flour',
+    name: "Flour & Grains",
+    icon: "barley",
+    item: "Wheat Flour",
   },
   {
-    name: 'Cooking Essentials',
-    icon: 'pot-steam-outline',
-    item: 'Cooking Oil',
+    name: "Cooking Essentials",
+    icon: "pot-steam-outline",
+    item: "Cooking Oil",
   },
   {
-    name: 'Dairy & Eggs',
-    icon: 'cow',
-    item: 'Fresh Milk',
+    name: "Dairy & Eggs",
+    icon: "cow",
+    item: "Fresh Milk",
   },
   {
-    name: 'Fruits & Vegetables',
-    icon: 'food-apple-outline',
-    item: 'Bananas',
+    name: "Fruits & Vegetables",
+    icon: "food-apple-outline",
+    item: "Bananas",
   },
   {
-    name: 'Meat & Poultry',
-    icon: 'food-drumstick-outline',
-    item: 'Chicken',
+    name: "Meat & Poultry",
+    icon: "food-drumstick-outline",
+    item: "Chicken",
   },
   {
-    name: 'Beverages',
-    icon: 'cup-water',
-    item: 'Mineral Water',
+    name: "Beverages",
+    icon: "cup-water",
+    item: "Mineral Water",
   },
   {
-    name: 'Household Items',
-    icon: 'spray-bottle',
-    item: 'Dishwashing Liquid',
+    name: "Household Items",
+    icon: "spray-bottle",
+    item: "Dishwashing Liquid",
   },
-] as const;
+];
 
 const featuredPrices = [
   {
-    name: 'Wheat Flour',
-    unit: '1 kg',
-    price: 'Rs. 160',
+    name: "Wheat Flour",
+    unit: "1 kg",
+    price: "Rs. 160",
   },
   {
-    name: 'Sugar',
-    unit: '1 kg',
-    price: 'Rs. 175',
+    name: "Sugar",
+    unit: "1 kg",
+    price: "Rs. 175",
   },
   {
-    name: 'Cooking Oil',
-    unit: '1 litre',
-    price: 'Rs. 540',
+    name: "Cooking Oil",
+    unit: "1 litre",
+    price: "Rs. 540",
   },
   {
-    name: 'Basmati Rice',
-    unit: '1 kg',
-    price: 'Rs. 320',
+    name: "Basmati Rice",
+    unit: "1 kg",
+    price: "Rs. 320",
   },
   {
-    name: 'Fresh Milk',
-    unit: '1 litre',
-    price: 'Rs. 230',
+    name: "Fresh Milk",
+    unit: "1 litre",
+    price: "Rs. 230",
   },
 ];
 
 export default function HomeScreen() {
   const router = useRouter();
-  const { area } = useLocalSearchParams<{ area?: string }>();
-  const [selectedArea, setSelectedArea] = useState(area || 'Johar Town');
+  const { area } = useLocalSearchParams();
+  const [selectedArea, setSelectedArea] = useState(area || "Johar Town");
 
   useEffect(() => {
     if (area) {
@@ -93,12 +86,12 @@ export default function HomeScreen() {
   }, [area]);
 
   const openChooseArea = () => {
-    router.push('/choose-area');
+    router.push("/choose-area");
   };
 
-  const openItemPrices = (itemName: string) => {
+  const openItemPrices = (itemName) => {
     router.push({
-      pathname: '/item-prices',
+      pathname: "/item-prices",
       params: {
         item: itemName,
         area: selectedArea,
@@ -108,7 +101,7 @@ export default function HomeScreen() {
 
   const openReportPrice = () => {
     router.push({
-      pathname: '/report-price',
+      pathname: "/report-price",
       params: {
         area: selectedArea,
       },
@@ -116,7 +109,7 @@ export default function HomeScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['top']}>
+    <SafeAreaView style={styles.safeArea} edges={["top"]}>
       <ScrollView
         style={styles.scrollView}
         contentContainerStyle={styles.content}
@@ -147,10 +140,7 @@ export default function HomeScreen() {
             Select your neighbourhood to see local prices.
           </Text>
 
-          <Pressable
-            style={styles.areaSelector}
-            onPress={openChooseArea}
-          >
+          <Pressable style={styles.areaSelector} onPress={openChooseArea}>
             <Ionicons
               name="location-outline"
               size={21}
@@ -160,11 +150,7 @@ export default function HomeScreen() {
 
             <Text style={styles.areaSelectorText}>{selectedArea}</Text>
 
-            <Ionicons
-              name="chevron-down"
-              size={22}
-              color={colors.secondary}
-            />
+            <Ionicons name="chevron-down" size={22} color={colors.secondary} />
           </Pressable>
         </View>
 
@@ -193,9 +179,7 @@ export default function HomeScreen() {
                   />
                 </View>
 
-                <Text style={styles.categoryName}>
-                  {category.name}
-                </Text>
+                <Text style={styles.categoryName}>{category.name}</Text>
               </Pressable>
             ))}
           </View>
@@ -236,10 +220,7 @@ export default function HomeScreen() {
             </Pressable>
           ))}
 
-          <Pressable
-            style={styles.primaryButton}
-            onPress={openReportPrice}
-          >
+          <Pressable style={styles.primaryButton} onPress={openReportPrice}>
             <Ionicons
               name="add-circle-outline"
               size={19}
@@ -262,22 +243,22 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   content: {
-    alignItems: 'center',
+    alignItems: "center",
     paddingBottom: Spacing.five,
   },
   header: {
-    width: '100%',
+    width: "100%",
     maxWidth: MaxContentWidth,
     paddingHorizontal: Spacing.four,
     paddingVertical: Spacing.three,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
     backgroundColor: colors.white,
   },
   logo: {
     fontSize: 27,
-    fontWeight: '800',
+    fontWeight: "800",
     color: colors.primary,
     letterSpacing: -1,
   },
@@ -294,24 +275,24 @@ const styles = StyleSheet.create({
     height: 42,
     borderRadius: 13,
     backgroundColor: colors.lightBlue,
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
   },
   areaSection: {
-    width: '100%',
+    width: "100%",
     maxWidth: MaxContentWidth,
     paddingHorizontal: Spacing.four,
     paddingVertical: Spacing.four,
   },
   section: {
-    width: '100%',
+    width: "100%",
     maxWidth: MaxContentWidth,
     paddingHorizontal: Spacing.four,
     paddingVertical: Spacing.three,
   },
   sectionTitle: {
     fontSize: 20,
-    fontWeight: '800',
+    fontWeight: "800",
     color: colors.primary,
   },
   sectionSubtitle: {
@@ -321,8 +302,8 @@ const styles = StyleSheet.create({
     marginTop: 5,
   },
   areaSelector: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     backgroundColor: colors.white,
     borderWidth: 1,
     borderColor: colors.border,
@@ -337,29 +318,29 @@ const styles = StyleSheet.create({
     flex: 1,
     color: colors.text,
     fontSize: 14,
-    fontWeight: '600',
+    fontWeight: "600",
   },
   sectionHeadingRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
     marginBottom: Spacing.three,
   },
   categoryGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "space-between",
     gap: 11,
   },
   categoryCard: {
-    width: '48%',
+    width: "48%",
     minHeight: 115,
     backgroundColor: colors.white,
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
     padding: 12,
   },
   categoryIcon: {
@@ -367,15 +348,15 @@ const styles = StyleSheet.create({
     height: 49,
     borderRadius: 14,
     backgroundColor: colors.lightBlue,
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
     marginBottom: 9,
   },
   categoryName: {
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: "700",
     color: colors.primary,
-    textAlign: 'center',
+    textAlign: "center",
   },
   priceCard: {
     backgroundColor: colors.white,
@@ -384,9 +365,9 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     padding: 15,
     marginBottom: 10,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
   },
   priceInfo: {
     flex: 1,
@@ -394,7 +375,7 @@ const styles = StyleSheet.create({
   },
   productName: {
     fontSize: 15,
-    fontWeight: '700',
+    fontWeight: "700",
     color: colors.primary,
   },
   productUnit: {
@@ -403,7 +384,7 @@ const styles = StyleSheet.create({
     marginTop: 3,
   },
   priceRight: {
-    alignItems: 'flex-end',
+    alignItems: "flex-end",
     marginRight: 10,
   },
   priceLabel: {
@@ -412,7 +393,7 @@ const styles = StyleSheet.create({
   },
   price: {
     fontSize: 18,
-    fontWeight: '800',
+    fontWeight: "800",
     color: colors.secondary,
     marginTop: 3,
   },
@@ -426,15 +407,15 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     paddingHorizontal: 22,
     borderRadius: 9,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
     gap: 9,
     marginTop: Spacing.three,
   },
   primaryButtonText: {
     color: colors.white,
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: "700",
   },
 });

@@ -1,138 +1,134 @@
-import { Ionicons } from "@expo/vector-icons";
-import { useLocalSearchParams, useRouter } from "expo-router";
-import { useMemo } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
 
-import { Colors, MaxContentWidth, Spacing } from "@/constants/theme";
+import { Ionicons } from '@expo/vector-icons';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useMemo } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import { Colors, MaxContentWidth, Spacing } from '@/constants/theme';
 
 const colors = Colors.light;
 
 const products = {
-  "Wheat Flour": {
-    unit: "1 kg",
+  'Wheat Flour': {
+    unit: '1 kg',
     usualPrice: 160,
     reportCount: 8,
     shops: [
-      { name: "Al Madina Store", price: 155, reports: 5 },
-      { name: "Local Grocery Store", price: 160, reports: 6 },
-      { name: "Fresh Mart", price: 165, reports: 4 },
-      { name: "City General Store", price: 190, reports: 3 },
+      { name: 'Al Madina Store', price: 155, reports: 5 },
+      { name: 'Local Grocery Store', price: 160, reports: 6 },
+      { name: 'Fresh Mart', price: 165, reports: 4 },
+      { name: 'City General Store', price: 190, reports: 3 },
     ],
   },
   Sugar: {
-    unit: "1 kg",
+    unit: '1 kg',
     usualPrice: 175,
     reportCount: 7,
     shops: [
-      { name: "Al Madina Store", price: 170, reports: 5 },
-      { name: "Fresh Mart", price: 175, reports: 4 },
-      { name: "City General Store", price: 185, reports: 3 },
+      { name: 'Al Madina Store', price: 170, reports: 5 },
+      { name: 'Fresh Mart', price: 175, reports: 4 },
+      { name: 'City General Store', price: 185, reports: 3 },
     ],
   },
-  "Cooking Oil": {
-    unit: "1 litre",
+  'Cooking Oil': {
+    unit: '1 litre',
     usualPrice: 540,
     reportCount: 9,
     shops: [
-      { name: "Local Grocery Store", price: 525, reports: 5 },
-      { name: "Fresh Mart", price: 540, reports: 6 },
-      { name: "Al Madina Store", price: 630, reports: 4 },
+      { name: 'Local Grocery Store', price: 525, reports: 5 },
+      { name: 'Fresh Mart', price: 540, reports: 6 },
+      { name: 'Al Madina Store', price: 630, reports: 4 },
     ],
   },
-  "Basmati Rice": {
-    unit: "1 kg",
+  'Basmati Rice': {
+    unit: '1 kg',
     usualPrice: 320,
     reportCount: 6,
     shops: [
-      { name: "City General Store", price: 310, reports: 4 },
-      { name: "Al Madina Store", price: 320, reports: 5 },
-      { name: "Fresh Mart", price: 335, reports: 3 },
+      { name: 'City General Store', price: 310, reports: 4 },
+      { name: 'Al Madina Store', price: 320, reports: 5 },
+      { name: 'Fresh Mart', price: 335, reports: 3 },
     ],
   },
-  "Fresh Milk": {
-    unit: "1 litre",
+  'Fresh Milk': {
+    unit: '1 litre',
     usualPrice: 230,
     reportCount: 2,
     shops: [
-      { name: "Local Grocery Store", price: 230, reports: 2 },
-      { name: "Fresh Mart", price: 240, reports: 1 },
+      { name: 'Local Grocery Store', price: 230, reports: 2 },
+      { name: 'Fresh Mart', price: 240, reports: 1 },
     ],
   },
   Eggs: {
-    unit: "Dozen",
+    unit: 'Dozen',
     usualPrice: 0,
     reportCount: 1,
-    shops: [{ name: "Al Madina Store", price: 360, reports: 1 }],
+    shops: [{ name: 'Al Madina Store', price: 360, reports: 1 }],
   },
   Bananas: {
-    unit: "1 dozen",
+    unit: '1 dozen',
     usualPrice: 0,
     reportCount: 1,
-    shops: [{ name: "City General Store", price: 180, reports: 1 }],
+    shops: [{ name: 'City General Store', price: 180, reports: 1 }],
   },
   Chicken: {
-    unit: "1 kg",
+    unit: '1 kg',
     usualPrice: 0,
     reportCount: 1,
-    shops: [{ name: "Fresh Mart", price: 620, reports: 1 }],
+    shops: [{ name: 'Fresh Mart', price: 620, reports: 1 }],
   },
-  "Mineral Water": {
-    unit: "1.5 litre",
+  'Mineral Water': {
+    unit: '1.5 litre',
     usualPrice: 0,
     reportCount: 1,
-    shops: [{ name: "Local Grocery Store", price: 100, reports: 1 }],
+    shops: [{ name: 'Local Grocery Store', price: 100, reports: 1 }],
   },
-  "Dishwashing Liquid": {
-    unit: "500 ml",
+  'Dishwashing Liquid': {
+    unit: '500 ml',
     usualPrice: 0,
     reportCount: 1,
-    shops: [{ name: "Al Madina Store", price: 210, reports: 1 }],
+    shops: [{ name: 'Al Madina Store', price: 210, reports: 1 }],
   },
 };
 
-type ProductName = keyof typeof products;
-
 export default function ItemPricesScreen() {
   const router = useRouter();
+  const { item, area } = useLocalSearchParams();
 
-  const { item, area } = useLocalSearchParams<{
-    item?: string;
-    area?: string;
-  }>();
-
-  const productName = (
-    item && item in products ? item : "Wheat Flour"
-  ) as ProductName;
+  const productName =
+    item && Object.prototype.hasOwnProperty.call(products, item)
+      ? item
+      : 'Wheat Flour';
 
   const product = products[productName];
 
   const sortedShops = useMemo(
     () => [...product.shops].sort((a, b) => a.price - b.price),
-    [product],
+    [product]
   );
 
   const hasEnoughReports = product.reportCount >= 3;
 
-  const formatPrice = (price: number) => `Rs. ${price.toLocaleString("en-PK")}`;
+  const formatPrice = (price) => `Rs. ${price.toLocaleString('en-PK')}`;
 
-  const isAboveUsualPrice = (shop: (typeof product.shops)[number]) =>
+  const isAboveUsualPrice = (shop) =>
     shop.reports >= 3 &&
     hasEnoughReports &&
     shop.price > product.usualPrice * 1.15;
 
   const handleReportPrice = () => {
     router.push({
-      pathname: "/report-price",
+      pathname: '/report-price',
       params: {
         item: productName,
-        area: area || "All Areas",
+        area: area || 'All Areas',
       },
     });
   };
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={["top"]}>
+    <SafeAreaView style={styles.safeArea} edges={['top']}>
       <View style={styles.container}>
         <View style={styles.header}>
           <Pressable style={styles.backButton} onPress={() => router.back()}>
@@ -168,7 +164,7 @@ export default function ItemPricesScreen() {
                 size={15}
                 color={colors.secondary}
               />
-              <Text style={styles.areaBadgeText}>{area || "All Areas"}</Text>
+              <Text style={styles.areaBadgeText}>{area || 'All Areas'}</Text>
             </View>
           </View>
 
@@ -285,12 +281,12 @@ const styles = StyleSheet.create({
   },
   container: {
     flex: 1,
-    alignItems: "stretch",
+    alignItems: 'stretch',
   },
   header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     paddingHorizontal: Spacing.four,
     paddingVertical: Spacing.three,
     backgroundColor: colors.white,
@@ -300,12 +296,12 @@ const styles = StyleSheet.create({
     height: 40,
     borderRadius: 11,
     backgroundColor: colors.lightBlue,
-    alignItems: "center",
-    justifyContent: "center",
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   headerTitle: {
     fontSize: 18,
-    fontWeight: "800",
+    fontWeight: '800',
     color: colors.primary,
   },
   headerSpacer: {
@@ -313,18 +309,18 @@ const styles = StyleSheet.create({
   },
   scrollView: {
     flex: 1,
-    width: "100%",
+    width: '100%',
   },
   content: {
-    alignItems: "center",
+    alignItems: 'center',
     paddingHorizontal: Spacing.four,
     paddingTop: Spacing.four,
     paddingBottom: Spacing.five,
   },
   productHeading: {
-    width: "100%",
+    width: '100%',
     maxWidth: MaxContentWidth,
-    alignItems: "center",
+    alignItems: 'center',
     marginBottom: Spacing.four,
   },
   productIcon: {
@@ -332,15 +328,15 @@ const styles = StyleSheet.create({
     height: 65,
     borderRadius: 19,
     backgroundColor: colors.lightBlue,
-    alignItems: "center",
-    justifyContent: "center",
+    alignItems: 'center',
+    justifyContent: 'center',
     marginBottom: 12,
   },
   productName: {
     fontSize: 23,
-    fontWeight: "800",
+    fontWeight: '800',
     color: colors.primary,
-    textAlign: "center",
+    textAlign: 'center',
   },
   productUnit: {
     fontSize: 13,
@@ -348,8 +344,8 @@ const styles = StyleSheet.create({
     marginTop: 5,
   },
   areaBadge: {
-    flexDirection: "row",
-    alignItems: "center",
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 5,
     backgroundColor: colors.lightBlue,
     paddingHorizontal: 12,
@@ -359,27 +355,27 @@ const styles = StyleSheet.create({
   },
   areaBadgeText: {
     fontSize: 11,
-    fontWeight: "700",
+    fontWeight: '700',
     color: colors.secondary,
   },
   usualPriceCard: {
-    width: "100%",
+    width: '100%',
     maxWidth: MaxContentWidth,
     backgroundColor: colors.white,
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: 14,
     padding: Spacing.four,
-    alignItems: "center",
+    alignItems: 'center',
   },
   usualPriceLabel: {
     fontSize: 14,
-    fontWeight: "700",
+    fontWeight: '700',
     color: colors.primary,
   },
   usualPrice: {
     fontSize: 32,
-    fontWeight: "800",
+    fontWeight: '800',
     color: colors.secondary,
     marginTop: 10,
   },
@@ -390,14 +386,14 @@ const styles = StyleSheet.create({
   },
   notEnoughText: {
     fontSize: 17,
-    fontWeight: "700",
+    fontWeight: '700',
     color: colors.muted,
-    textAlign: "center",
+    textAlign: 'center',
     marginTop: 17,
   },
   reportCountRow: {
-    flexDirection: "row",
-    alignItems: "center",
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 6,
     marginTop: 15,
   },
@@ -406,19 +402,19 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
   },
   shopSection: {
-    width: "100%",
+    width: '100%',
     maxWidth: MaxContentWidth,
     marginTop: Spacing.four,
   },
   sectionHeading: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
     marginBottom: Spacing.three,
   },
   sectionTitle: {
     fontSize: 20,
-    fontWeight: "800",
+    fontWeight: '800',
     color: colors.primary,
   },
   sectionSubtitle: {
@@ -435,16 +431,16 @@ const styles = StyleSheet.create({
     marginBottom: 11,
   },
   shopTop: {
-    flexDirection: "row",
-    alignItems: "center",
+    flexDirection: 'row',
+    alignItems: 'center',
   },
   shopIcon: {
     width: 43,
     height: 43,
     borderRadius: 11,
     backgroundColor: colors.lightBlue,
-    alignItems: "center",
-    justifyContent: "center",
+    alignItems: 'center',
+    justifyContent: 'center',
     marginRight: 10,
   },
   shopDetails: {
@@ -452,7 +448,7 @@ const styles = StyleSheet.create({
   },
   shopName: {
     fontSize: 13,
-    fontWeight: "700",
+    fontWeight: '700',
     color: colors.primary,
   },
   shopReportCount: {
@@ -461,12 +457,12 @@ const styles = StyleSheet.create({
     marginTop: 5,
   },
   shopPriceContainer: {
-    alignItems: "flex-end",
+    alignItems: 'flex-end',
     marginLeft: 5,
   },
   shopPrice: {
     fontSize: 15,
-    fontWeight: "800",
+    fontWeight: '800',
     color: colors.secondary,
   },
   shopPriceUnit: {
@@ -475,20 +471,20 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   warningLabel: {
-    alignSelf: "flex-start",
-    flexDirection: "row",
-    alignItems: "center",
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 5,
-    backgroundColor: "#FCE4E4",
+    backgroundColor: '#FCE4E4',
     paddingHorizontal: 9,
     paddingVertical: 6,
     borderRadius: 6,
     marginTop: 11,
   },
   warningText: {
-    color: "#B42318",
+    color: '#B42318',
     fontSize: 10,
-    fontWeight: "700",
+    fontWeight: '700',
   },
   emptyState: {
     backgroundColor: colors.white,
@@ -496,28 +492,28 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     borderRadius: 12,
     padding: Spacing.four,
-    alignItems: "center",
+    alignItems: 'center',
   },
   emptyTitle: {
     fontSize: 13,
     color: colors.textSecondary,
-    textAlign: "center",
+    textAlign: 'center',
   },
   reportButton: {
-    width: "100%",
+    width: '100%',
     maxWidth: MaxContentWidth,
     backgroundColor: colors.secondary,
     borderRadius: 9,
     minHeight: 49,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
     gap: 9,
     marginTop: Spacing.four,
   },
   reportButtonText: {
     fontSize: 14,
-    fontWeight: "700",
+    fontWeight: '700',
     color: colors.white,
   },
 });
