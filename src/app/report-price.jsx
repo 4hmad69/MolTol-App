@@ -23,6 +23,11 @@ import {
   getShopsForArea,
 } from "@/data";
 import { getSingleParam } from "@/data/models";
+import {
+  formatCurrency,
+  normalizePrice,
+  validatePriceReportInput,
+} from "@/utils/priceNormalization";
 
 const colors = Colors.light;
 
@@ -53,6 +58,19 @@ export default function ReportPriceScreen() {
     [selectedCategoryId],
   );
 
+  const selectedProduct = useMemo(
+    () => findProduct(selectedItem),
+    [selectedItem],
+  );
+
+  const previewNormalized = useMemo(() => {
+    if (!price.trim() || !quantity.trim()) {
+      return null;
+    }
+    const result = normalizePrice(price, quantity, selectedProduct?.unit);
+    return result.ok ? result : null;
+  }, [price, quantity, selectedProduct]);
+
   const isOtherShop = selectedShop === "Other Shop";
 
   const handleSelectCategory = (categoryId) => {
@@ -68,94 +86,26 @@ export default function ReportPriceScreen() {
     setQuantity(product.unit);
   };
 
-  const getPricePerUnit = () => {
-    const quantityMatch = quantity
-      .trim()
-      .match(
-        /^(\d+(\.\d+)?)\s*(kg|kgs|kilograms?|g|grams?|l|litres?|liters?|ml|millilitres?|milliliters?)$/i,
-      );
-
-    if (!quantityMatch) {
-      return null;
-    }
-
-    const amount = Number(quantityMatch[1]);
-    const unit = quantityMatch[3].toLowerCase();
-
-    if (!Number.isFinite(amount) || amount <= 0) {
-      return null;
-    }
-
-    let normalizedQuantity = amount;
-    let displayUnit = "kg";
-
-    if (["g", "gram", "grams"].includes(unit)) {
-      normalizedQuantity = amount / 1000;
-    } else if (
-      ["ml", "millilitre", "millilitres", "milliliter", "milliliters"].includes(
-        unit,
-      )
-    ) {
-      normalizedQuantity = amount / 1000;
-      displayUnit = "litre";
-    } else if (["l", "litre", "litres", "liter", "liters"].includes(unit)) {
-      displayUnit = "litre";
-    }
-
-    return {
-      value: Number(price) / normalizedQuantity,
-      unit: displayUnit,
-    };
-  };
-
   const handleSubmit = () => {
-    if (!selectedItem) {
-      Alert.alert("Missing Information", "Please select a grocery item.");
+    const validation = validatePriceReportInput({
+      product: selectedProduct,
+      area: initialArea,
+      selectedShop,
+      newShopName,
+      quantity,
+      price,
+    });
+
+    if (!validation.valid) {
+      Alert.alert(validation.title, validation.error);
       return;
     }
 
-    if (!selectedShop) {
-      Alert.alert("Missing Information", "Please select a shop.");
-      return;
-    }
-
-    if (isOtherShop && !newShopName.trim()) {
-      Alert.alert("Missing Information", "Please enter the shop name.");
-      return;
-    }
-
-    if (!quantity.trim()) {
-      Alert.alert("Missing Information", "Please enter the quantity.");
-      return;
-    }
-
-    if (
-      !price.trim() ||
-      !Number.isFinite(Number(price)) ||
-      Number(price) <= 0
-    ) {
-      Alert.alert(
-        "Invalid Price",
-        "Please enter a valid price greater than zero.",
-      );
-      return;
-    }
-
-    const calculatedPrice = getPricePerUnit();
-
-    if (!calculatedPrice) {
-      Alert.alert(
-        "Invalid Quantity",
-        "Enter quantity in a supported format, such as 1 kg, 500 g, 1 litre or 500 ml.",
-      );
-      return;
-    }
-
-    const shop = isOtherShop ? newShopName.trim() : selectedShop;
+    const { shopName, normalized } = validation;
 
     Alert.alert(
       "Report sent",
-      `Your price report has been submitted successfully.\n\nItem: ${selectedItem}\nShop: ${shop}\nPrice paid: Rs. ${Number(price).toLocaleString("en-PK")}\nCalculated price: Rs. ${calculatedPrice.value.toLocaleString("en-PK", { maximumFractionDigits: 2 })} per ${calculatedPrice.unit}`,
+      `Your price report has been validated (demo mode).\n\nItem: ${selectedProduct.name}\nShop: ${shopName}\nPrice paid: ${formatCurrency(normalized.originalPrice)}\nCalculated price: ${formatCurrency(normalized.normalizedPrice, { maximumFractionDigits: 2 })} per ${normalized.comparisonUnit}`,
       [
         {
           text: "OK",
@@ -350,6 +300,16 @@ export default function ReportPriceScreen() {
               />
             </View>
 
+            {previewNormalized && (
+              <Text style={styles.previewText}>
+                Calculated price:{" "}
+                {formatCurrency(previewNormalized.normalizedPrice, {
+                  maximumFractionDigits: 2,
+                })}{" "}
+                per {previewNormalized.comparisonUnit}
+              </Text>
+            )}
+
             <Pressable style={styles.submitButton} onPress={handleSubmit}>
               <Ionicons name="send-outline" size={19} color={colors.white} />
               <Text style={styles.submitButtonText}>Send</Text>
@@ -491,6 +451,12 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: "700",
     color: colors.primary,
+  },
+  previewText: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: colors.secondary,
+    marginTop: 10,
   },
   submitButton: {
     minHeight: 52,
