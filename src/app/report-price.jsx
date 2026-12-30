@@ -1,37 +1,31 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
   Alert,
   KeyboardAvoidingView,
   Platform,
   Pressable,
-  SafeAreaView,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
 
 import { Colors } from "@/constants/theme";
+import {
+  categories,
+  defaultArea,
+  findProduct,
+  getProductsByCategory,
+} from "@/data/catalog";
+import { getSingleParam } from "@/data/models";
 
 const colors = Colors.light;
 
-const groceryItems = [
-  "Wheat Flour",
-  "Sugar",
-  "Cooking Oil",
-  "Basmati Rice",
-  "Fresh Milk",
-  "Eggs",
-  "Chicken",
-  "Potatoes",
-  "Onions",
-  "Tomatoes",
-];
-
-const shops = [
+const defaultShops = [
   "Al Madina Store",
   "Local Grocery Store",
   "Fresh Mart",
@@ -42,13 +36,41 @@ export default function ReportPriceScreen() {
   const router = useRouter();
   const { item, area } = useLocalSearchParams();
 
-  const [selectedItem, setSelectedItem] = useState(item || "");
+  const initialArea = getSingleParam(area, defaultArea.name);
+  const initialProduct = findProduct(getSingleParam(item));
+
+  const [selectedCategoryId, setSelectedCategoryId] = useState(
+    initialProduct ? initialProduct.categoryId : categories[0].id,
+  );
+  const [selectedItem, setSelectedItem] = useState(
+    initialProduct ? initialProduct.name : "",
+  );
   const [selectedShop, setSelectedShop] = useState("");
   const [newShopName, setNewShopName] = useState("");
-  const [quantity, setQuantity] = useState("1 kg");
+  const [quantity, setQuantity] = useState(
+    initialProduct ? initialProduct.unit : "1 kg",
+  );
   const [price, setPrice] = useState("");
 
+  const categoryProducts = useMemo(
+    () => getProductsByCategory(selectedCategoryId),
+    [selectedCategoryId],
+  );
+
   const isOtherShop = selectedShop === "Other Shop";
+
+  const handleSelectCategory = (categoryId) => {
+    setSelectedCategoryId(categoryId);
+    const itemsInCategory = getProductsByCategory(categoryId);
+    if (!itemsInCategory.some((product) => product.name === selectedItem)) {
+      setSelectedItem("");
+    }
+  };
+
+  const handleSelectProduct = (product) => {
+    setSelectedItem(product.name);
+    setQuantity(product.unit);
+  };
 
   const getPricePerUnit = () => {
     const quantityMatch = quantity
@@ -144,7 +166,7 @@ export default function ReportPriceScreen() {
           onPress: () =>
             router.replace({
               pathname: "/",
-              params: { area: area || "All Areas" },
+              params: { area: initialArea },
             }),
         },
       ],
@@ -152,7 +174,7 @@ export default function ReportPriceScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.safeArea}>
+    <SafeAreaView style={styles.safeArea} edges={["top"]}>
       <KeyboardAvoidingView
         style={styles.keyboardView}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
@@ -175,16 +197,14 @@ export default function ReportPriceScreen() {
             </View>
           </View>
 
-          {area ? (
-            <View style={styles.areaCard}>
-              <Ionicons
-                name="location-outline"
-                size={19}
-                color={colors.secondary}
-              />
-              <Text style={styles.areaText}>Your area: {area}</Text>
-            </View>
-          ) : null}
+          <View style={styles.areaCard}>
+            <Ionicons
+              name="location-outline"
+              size={19}
+              color={colors.secondary}
+            />
+            <Text style={styles.areaText}>Your area: {initialArea}</Text>
+          </View>
 
           <View style={styles.formCard}>
             <Text style={styles.sectionTitle}>Price Details</Text>
@@ -192,15 +212,15 @@ export default function ReportPriceScreen() {
               Enter the product and its current shop price.
             </Text>
 
-            <Text style={styles.label}>Grocery Item</Text>
+            <Text style={styles.label}>Category</Text>
             <View style={styles.itemsContainer}>
-              {groceryItems.map((groceryItem) => {
-                const isSelected = selectedItem === groceryItem;
+              {categories.map((category) => {
+                const isSelected = selectedCategoryId === category.id;
 
                 return (
                   <Pressable
-                    key={groceryItem}
-                    onPress={() => setSelectedItem(groceryItem)}
+                    key={category.id}
+                    onPress={() => handleSelectCategory(category.id)}
                     style={[
                       styles.itemChip,
                       isSelected && styles.selectedItemChip,
@@ -212,7 +232,34 @@ export default function ReportPriceScreen() {
                         isSelected && styles.selectedItemChipText,
                       ]}
                     >
-                      {groceryItem}
+                      {category.name}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <Text style={styles.label}>Grocery Item</Text>
+            <View style={styles.itemsContainer}>
+              {categoryProducts.map((product) => {
+                const isSelected = selectedItem === product.name;
+
+                return (
+                  <Pressable
+                    key={product.id}
+                    onPress={() => handleSelectProduct(product)}
+                    style={[
+                      styles.itemChip,
+                      isSelected && styles.selectedItemChip,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.itemChipText,
+                        isSelected && styles.selectedItemChipText,
+                      ]}
+                    >
+                      {product.name}
                     </Text>
                   </Pressable>
                 );
@@ -221,7 +268,7 @@ export default function ReportPriceScreen() {
 
             <Text style={styles.label}>Shop Name</Text>
             <View style={styles.itemsContainer}>
-              {shops.map((shop) => {
+              {defaultShops.map((shop) => {
                 const isSelected = selectedShop === shop;
 
                 return (

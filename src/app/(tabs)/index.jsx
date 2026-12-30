@@ -5,88 +5,35 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { Colors, MaxContentWidth, Spacing } from "@/constants/theme";
+import {
+  categories,
+  defaultArea,
+  featuredProducts,
+  getProductById,
+} from "@/data/catalog";
+import { getSingleParam } from "@/data/models";
 
 const colors = Colors.light;
-
-const categories = [
-  {
-    name: "Flour & Grains",
-    icon: "barley",
-    item: "Wheat Flour",
-  },
-  {
-    name: "Cooking Essentials",
-    icon: "pot-steam-outline",
-    item: "Cooking Oil",
-  },
-  {
-    name: "Dairy & Eggs",
-    icon: "cow",
-    item: "Fresh Milk",
-  },
-  {
-    name: "Fruits & Vegetables",
-    icon: "food-apple-outline",
-    item: "Bananas",
-  },
-  {
-    name: "Meat & Poultry",
-    icon: "food-drumstick-outline",
-    item: "Chicken",
-  },
-  {
-    name: "Beverages",
-    icon: "cup-water",
-    item: "Mineral Water",
-  },
-  {
-    name: "Household Items",
-    icon: "spray-bottle",
-    item: "Dishwashing Liquid",
-  },
-];
-
-const featuredPrices = [
-  {
-    name: "Wheat Flour",
-    unit: "1 kg",
-    price: "Rs. 160",
-  },
-  {
-    name: "Sugar",
-    unit: "1 kg",
-    price: "Rs. 175",
-  },
-  {
-    name: "Cooking Oil",
-    unit: "1 litre",
-    price: "Rs. 540",
-  },
-  {
-    name: "Basmati Rice",
-    unit: "1 kg",
-    price: "Rs. 320",
-  },
-  {
-    name: "Fresh Milk",
-    unit: "1 litre",
-    price: "Rs. 230",
-  },
-];
 
 export default function HomeScreen() {
   const router = useRouter();
   const { area } = useLocalSearchParams();
-  const [selectedArea, setSelectedArea] = useState(area || "Johar Town");
+  const areaParam = getSingleParam(area);
+  const [selectedArea, setSelectedArea] = useState(
+    areaParam || defaultArea.name,
+  );
 
   useEffect(() => {
-    if (area) {
-      setSelectedArea(area);
+    if (areaParam) {
+      setSelectedArea(areaParam);
     }
-  }, [area]);
+  }, [areaParam]);
 
   const openChooseArea = () => {
-    router.push("/choose-area");
+    router.push({
+      pathname: "/choose-area",
+      params: { area: selectedArea },
+    });
   };
 
   const openItemPrices = (itemName) => {
@@ -165,23 +112,28 @@ export default function HomeScreen() {
           </View>
 
           <View style={styles.categoryGrid}>
-            {categories.map((category) => (
-              <Pressable
-                key={category.name}
-                style={styles.categoryCard}
-                onPress={() => openItemPrices(category.item)}
-              >
-                <View style={styles.categoryIcon}>
-                  <MaterialCommunityIcons
-                    name={category.icon}
-                    size={29}
-                    color={colors.secondary}
-                  />
-                </View>
+            {categories.map((category) => {
+              const targetProduct = getProductById(category.defaultProductId);
+              return (
+                <Pressable
+                  key={category.id}
+                  style={styles.categoryCard}
+                  onPress={() =>
+                    openItemPrices(targetProduct ? targetProduct.name : category.name)
+                  }
+                >
+                  <View style={styles.categoryIcon}>
+                    <MaterialCommunityIcons
+                      name={category.icon}
+                      size={29}
+                      color={colors.secondary}
+                    />
+                  </View>
 
-                <Text style={styles.categoryName}>{category.name}</Text>
-              </Pressable>
-            ))}
+                  <Text style={styles.categoryName}>{category.name}</Text>
+                </Pressable>
+              );
+            })}
           </View>
         </View>
 
@@ -195,9 +147,9 @@ export default function HomeScreen() {
             </View>
           </View>
 
-          {featuredPrices.map((item) => (
+          {featuredProducts.map((item) => (
             <Pressable
-              key={item.name}
+              key={item.id}
               style={styles.priceCard}
               onPress={() => openItemPrices(item.name)}
             >
@@ -207,9 +159,9 @@ export default function HomeScreen() {
               </View>
 
               <View style={styles.priceRight}>
-                <Text style={styles.priceLabel}>Usual price</Text>
-                <Text style={styles.price}>{item.price}</Text>
-                <Text style={styles.priceUnit}>per {item.unit}</Text>
+                <Text style={styles.priceLabel}>Compare</Text>
+                <Text style={styles.price}>View</Text>
+                <Text style={styles.priceUnit}>per {item.comparisonUnit}</Text>
               </View>
 
               <Ionicons

@@ -1,6 +1,6 @@
 
 import { Ionicons } from '@expo/vector-icons';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import {
   Pressable,
@@ -12,22 +12,16 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Colors, MaxContentWidth, Spacing } from '@/constants/theme';
+import { areas, defaultArea } from '@/data/catalog';
+import { getSingleParam } from '@/data/models';
 
 const colors = Colors.light;
 
-const areas = [
-  'Johar Town',
-  'Model Town',
-  'Garden Town',
-  'Township',
-  'Gulberg',
-  'Faisal Town',
-  'Wapda Town',
-];
-
 export default function ChooseAreaScreen() {
   const router = useRouter();
-  const [selectedArea, setSelectedArea] = useState('Johar Town');
+  const { area } = useLocalSearchParams();
+  const initialArea = getSingleParam(area, defaultArea.name);
+  const [selectedArea, setSelectedArea] = useState(initialArea);
 
   const confirmArea = () => {
     router.replace({
@@ -71,17 +65,17 @@ export default function ChooseAreaScreen() {
           </View>
 
           <View style={styles.areaList}>
-            {areas.map((area) => {
-              const isSelected = selectedArea === area;
+            {areas.map((areaItem) => {
+              const isSelected = selectedArea === areaItem.name;
 
               return (
                 <Pressable
-                  key={area}
+                  key={areaItem.id}
                   style={[
                     styles.areaItem,
                     isSelected && styles.selectedAreaItem,
                   ]}
-                  onPress={() => setSelectedArea(area)}
+                  onPress={() => setSelectedArea(areaItem.name)}
                 >
                   <View style={styles.areaLeft}>
                     <Ionicons
@@ -96,7 +90,7 @@ export default function ChooseAreaScreen() {
                         isSelected && styles.selectedAreaName,
                       ]}
                     >
-                      {area}
+                      {areaItem.name}
                     </Text>
                   </View>
 

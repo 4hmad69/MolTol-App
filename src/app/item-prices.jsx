@@ -6,123 +6,45 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Colors, MaxContentWidth, Spacing } from '@/constants/theme';
+import { defaultArea, defaultProduct, findProduct } from '@/data/catalog';
+import {
+  ABOVE_USUAL_THRESHOLD_RATIO,
+  MIN_REPORTS_FOR_USUAL_PRICE,
+  MIN_SHOP_REPORTS_FOR_FLAG,
+  getSingleParam,
+} from '@/data/models';
 
 const colors = Colors.light;
-
-const products = {
-  'Wheat Flour': {
-    unit: '1 kg',
-    usualPrice: 160,
-    reportCount: 8,
-    shops: [
-      { name: 'Al Madina Store', price: 155, reports: 5 },
-      { name: 'Local Grocery Store', price: 160, reports: 6 },
-      { name: 'Fresh Mart', price: 165, reports: 4 },
-      { name: 'City General Store', price: 190, reports: 3 },
-    ],
-  },
-  Sugar: {
-    unit: '1 kg',
-    usualPrice: 175,
-    reportCount: 7,
-    shops: [
-      { name: 'Al Madina Store', price: 170, reports: 5 },
-      { name: 'Fresh Mart', price: 175, reports: 4 },
-      { name: 'City General Store', price: 185, reports: 3 },
-    ],
-  },
-  'Cooking Oil': {
-    unit: '1 litre',
-    usualPrice: 540,
-    reportCount: 9,
-    shops: [
-      { name: 'Local Grocery Store', price: 525, reports: 5 },
-      { name: 'Fresh Mart', price: 540, reports: 6 },
-      { name: 'Al Madina Store', price: 630, reports: 4 },
-    ],
-  },
-  'Basmati Rice': {
-    unit: '1 kg',
-    usualPrice: 320,
-    reportCount: 6,
-    shops: [
-      { name: 'City General Store', price: 310, reports: 4 },
-      { name: 'Al Madina Store', price: 320, reports: 5 },
-      { name: 'Fresh Mart', price: 335, reports: 3 },
-    ],
-  },
-  'Fresh Milk': {
-    unit: '1 litre',
-    usualPrice: 230,
-    reportCount: 2,
-    shops: [
-      { name: 'Local Grocery Store', price: 230, reports: 2 },
-      { name: 'Fresh Mart', price: 240, reports: 1 },
-    ],
-  },
-  Eggs: {
-    unit: 'Dozen',
-    usualPrice: 0,
-    reportCount: 1,
-    shops: [{ name: 'Al Madina Store', price: 360, reports: 1 }],
-  },
-  Bananas: {
-    unit: '1 dozen',
-    usualPrice: 0,
-    reportCount: 1,
-    shops: [{ name: 'City General Store', price: 180, reports: 1 }],
-  },
-  Chicken: {
-    unit: '1 kg',
-    usualPrice: 0,
-    reportCount: 1,
-    shops: [{ name: 'Fresh Mart', price: 620, reports: 1 }],
-  },
-  'Mineral Water': {
-    unit: '1.5 litre',
-    usualPrice: 0,
-    reportCount: 1,
-    shops: [{ name: 'Local Grocery Store', price: 100, reports: 1 }],
-  },
-  'Dishwashing Liquid': {
-    unit: '500 ml',
-    usualPrice: 0,
-    reportCount: 1,
-    shops: [{ name: 'Al Madina Store', price: 210, reports: 1 }],
-  },
-};
 
 export default function ItemPricesScreen() {
   const router = useRouter();
   const { item, area } = useLocalSearchParams();
 
-  const productName =
-    item && Object.prototype.hasOwnProperty.call(products, item)
-      ? item
-      : 'Wheat Flour';
+  const itemParam = getSingleParam(item);
+  const areaParam = getSingleParam(area, defaultArea.name);
+  const product = findProduct(itemParam) || defaultProduct;
+  const productName = product.name;
+  const unitLabel = `1 ${product.comparisonUnit}`;
 
-  const product = products[productName];
+  const sortedShops = useMemo(() => [], []);
+  const reportCount = 0;
+  const usualPrice = 0;
 
-  const sortedShops = useMemo(
-    () => [...product.shops].sort((a, b) => a.price - b.price),
-    [product]
-  );
-
-  const hasEnoughReports = product.reportCount >= 3;
+  const hasEnoughReports = reportCount >= MIN_REPORTS_FOR_USUAL_PRICE;
 
   const formatPrice = (price) => `Rs. ${price.toLocaleString('en-PK')}`;
 
   const isAboveUsualPrice = (shop) =>
-    shop.reports >= 3 &&
+    shop.reports >= MIN_SHOP_REPORTS_FOR_FLAG &&
     hasEnoughReports &&
-    shop.price > product.usualPrice * 1.15;
+    shop.price > usualPrice * ABOVE_USUAL_THRESHOLD_RATIO;
 
   const handleReportPrice = () => {
     router.push({
       pathname: '/report-price',
       params: {
         item: productName,
-        area: area || 'All Areas',
+        area: areaParam,
       },
     });
   };
@@ -156,7 +78,7 @@ export default function ItemPricesScreen() {
 
             <Text style={styles.productName}>{productName}</Text>
 
-            <Text style={styles.productUnit}>Price per {product.unit}</Text>
+            <Text style={styles.productUnit}>Price per {unitLabel}</Text>
 
             <View style={styles.areaBadge}>
               <Ionicons
@@ -164,7 +86,7 @@ export default function ItemPricesScreen() {
                 size={15}
                 color={colors.secondary}
               />
-              <Text style={styles.areaBadgeText}>{area || 'All Areas'}</Text>
+              <Text style={styles.areaBadgeText}>{areaParam}</Text>
             </View>
           </View>
 
@@ -174,9 +96,9 @@ export default function ItemPricesScreen() {
             {hasEnoughReports ? (
               <>
                 <Text style={styles.usualPrice}>
-                  {formatPrice(product.usualPrice)}
+                  {formatPrice(usualPrice)}
                 </Text>
-                <Text style={styles.usualPriceUnit}>per {product.unit}</Text>
+                <Text style={styles.usualPriceUnit}>per {unitLabel}</Text>
               </>
             ) : (
               <Text style={styles.notEnoughText}>Not enough reports yet</Text>
@@ -189,7 +111,7 @@ export default function ItemPricesScreen() {
                 color={colors.textSecondary}
               />
               <Text style={styles.reportCountText}>
-                Based on {product.reportCount} reports
+                Based on {reportCount} reports
               </Text>
             </View>
           </View>
@@ -231,7 +153,7 @@ export default function ItemPricesScreen() {
                           {formatPrice(shop.price)}
                         </Text>
                         <Text style={styles.shopPriceUnit}>
-                          per {product.unit}
+                          per {unitLabel}
                         </Text>
                       </View>
                     </View>
