@@ -20,17 +20,11 @@ import {
   defaultArea,
   findProduct,
   getProductsByCategory,
-} from "@/data/catalog";
+  getShopsForArea,
+} from "@/data";
 import { getSingleParam } from "@/data/models";
 
 const colors = Colors.light;
-
-const defaultShops = [
-  "Al Madina Store",
-  "Local Grocery Store",
-  "Fresh Mart",
-  "City General Store",
-];
 
 export default function ReportPriceScreen() {
   const router = useRouter();
@@ -38,6 +32,8 @@ export default function ReportPriceScreen() {
 
   const initialArea = getSingleParam(area, defaultArea.name);
   const initialProduct = findProduct(getSingleParam(item));
+
+  const areaShops = useMemo(() => getShopsForArea(initialArea), [initialArea]);
 
   const [selectedCategoryId, setSelectedCategoryId] = useState(
     initialProduct ? initialProduct.categoryId : categories[0].id,
@@ -268,12 +264,13 @@ export default function ReportPriceScreen() {
 
             <Text style={styles.label}>Shop Name</Text>
             <View style={styles.itemsContainer}>
-              {defaultShops.map((shop) => {
+              {areaShops.map((shopItem) => {
+                const shop = shopItem.name;
                 const isSelected = selectedShop === shop;
 
                 return (
                   <Pressable
-                    key={shop}
+                    key={shopItem.id}
                     onPress={() => setSelectedShop(shop)}
                     style={[
                       styles.itemChip,
