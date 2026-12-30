@@ -1,17 +1,21 @@
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { Colors, MaxContentWidth, Spacing } from "@/constants/theme";
 import {
+  DEMO_DATA_NOTICE,
   categories,
   defaultArea,
+  demoReports,
   featuredProducts,
+  getAreaByName,
   getProductById,
-} from "@/data/catalog";
-import { getSingleParam } from "@/data/models";
+  getSingleParam,
+} from "@/data";
+import { formatCurrency, summarizeProductPrices } from "@/utils";
 
 const colors = Colors.light;
 
@@ -28,6 +32,23 @@ export default function HomeScreen() {
       setSelectedArea(areaParam);
     }
   }, [areaParam]);
+
+  const currentArea = useMemo(
+    () => getAreaByName(selectedArea) || defaultArea,
+    [selectedArea],
+  );
+
+  const featuredSummaries = useMemo(
+    () =>
+      featuredProducts.map((product) => ({
+        product,
+        summary: summarizeProductPrices(demoReports, {
+          areaId: currentArea.id,
+          productId: product.id,
+        }),
+      })),
+    [currentArea.id],
+  );
 
   const openChooseArea = () => {
     router.push({
@@ -147,21 +168,32 @@ export default function HomeScreen() {
             </View>
           </View>
 
-          {featuredProducts.map((item) => (
+          {featuredSummaries.map(({ product, summary }) => (
             <Pressable
-              key={item.id}
+              key={product.id}
               style={styles.priceCard}
-              onPress={() => openItemPrices(item.name)}
+              onPress={() => openItemPrices(product.name)}
             >
               <View style={styles.priceInfo}>
-                <Text style={styles.productName}>{item.name}</Text>
-                <Text style={styles.productUnit}>{item.unit}</Text>
+                <Text style={styles.productName}>{product.name}</Text>
+                <Text style={styles.productUnit}>
+                  {summary.validReportCount} report
+                  {summary.validReportCount === 1 ? "" : "s"}
+                </Text>
               </View>
 
               <View style={styles.priceRight}>
-                <Text style={styles.priceLabel}>Compare</Text>
-                <Text style={styles.price}>View</Text>
-                <Text style={styles.priceUnit}>per {item.comparisonUnit}</Text>
+                <Text style={styles.priceLabel}>Usual price</Text>
+                <Text style={styles.price}>
+                  {summary.hasEnoughReports
+                    ? formatCurrency(summary.usualPrice)
+                    : "Not enough"}
+                </Text>
+                <Text style={styles.priceUnit}>
+                  {summary.hasEnoughReports
+                    ? `per ${product.comparisonUnit}`
+                    : "reports yet"}
+                </Text>
               </View>
 
               <Ionicons
@@ -171,6 +203,8 @@ export default function HomeScreen() {
               />
             </Pressable>
           ))}
+
+          <Text style={styles.demoNotice}>{DEMO_DATA_NOTICE}</Text>
 
           <Pressable style={styles.primaryButton} onPress={openReportPrice}>
             <Ionicons
@@ -369,5 +403,12 @@ const styles = StyleSheet.create({
     color: colors.white,
     fontSize: 14,
     fontWeight: "700",
+  },
+  demoNotice: {
+    fontSize: 11,
+    color: colors.textSecondary,
+    textAlign: "center",
+    marginTop: Spacing.two,
+    lineHeight: 16,
   },
 });

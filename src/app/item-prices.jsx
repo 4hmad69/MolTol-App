@@ -6,13 +6,16 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Colors, MaxContentWidth, Spacing } from '@/constants/theme';
-import { defaultArea, defaultProduct, findProduct } from '@/data/catalog';
 import {
-  ABOVE_USUAL_THRESHOLD_RATIO,
-  MIN_REPORTS_FOR_USUAL_PRICE,
-  MIN_SHOP_REPORTS_FOR_FLAG,
+  DEMO_DATA_NOTICE,
+  defaultArea,
+  defaultProduct,
+  demoReports,
+  findProduct,
+  getAreaByName,
   getSingleParam,
-} from '@/data/models';
+} from '@/data';
+import { formatCurrency, summarizeProductPrices } from '@/utils';
 
 const colors = Colors.light;
 
@@ -22,29 +25,35 @@ export default function ItemPricesScreen() {
 
   const itemParam = getSingleParam(item);
   const areaParam = getSingleParam(area, defaultArea.name);
+  const currentArea = getAreaByName(areaParam) || defaultArea;
   const product = findProduct(itemParam) || defaultProduct;
   const productName = product.name;
   const unitLabel = `1 ${product.comparisonUnit}`;
 
-  const sortedShops = useMemo(() => [], []);
-  const reportCount = 0;
-  const usualPrice = 0;
+  const priceSummary = useMemo(
+    () =>
+      summarizeProductPrices(demoReports, {
+        areaId: currentArea.id,
+        productId: product.id,
+      }),
+    [currentArea.id, product.id]
+  );
 
-  const hasEnoughReports = reportCount >= MIN_REPORTS_FOR_USUAL_PRICE;
+  const sortedShops = priceSummary.shops;
+  const reportCount = priceSummary.validReportCount;
+  const usualPrice = priceSummary.usualPrice;
+  const hasEnoughReports = priceSummary.hasEnoughReports;
 
-  const formatPrice = (price) => `Rs. ${price.toLocaleString('en-PK')}`;
+  const formatPrice = (price) => formatCurrency(price);
 
-  const isAboveUsualPrice = (shop) =>
-    shop.reports >= MIN_SHOP_REPORTS_FOR_FLAG &&
-    hasEnoughReports &&
-    shop.price > usualPrice * ABOVE_USUAL_THRESHOLD_RATIO;
+  const isAboveUsualPrice = (shop) => Boolean(shop.isAboveUsualPrice);
 
   const handleReportPrice = () => {
     router.push({
       pathname: '/report-price',
       params: {
         item: productName,
-        area: areaParam,
+        area: currentArea.name,
       },
     });
   };
@@ -86,7 +95,7 @@ export default function ItemPricesScreen() {
                 size={15}
                 color={colors.secondary}
               />
-              <Text style={styles.areaBadgeText}>{areaParam}</Text>
+              <Text style={styles.areaBadgeText}>{currentArea.name}</Text>
             </View>
           </View>
 
@@ -163,7 +172,7 @@ export default function ItemPricesScreen() {
                         <Ionicons
                           name="alert-circle-outline"
                           size={15}
-                          color="#B42318"
+                          color={colors.dangerText}
                         />
                         <Text style={styles.warningText}>
                           Above usual price
@@ -190,6 +199,8 @@ export default function ItemPricesScreen() {
             />
             <Text style={styles.reportButtonText}>Report a Price</Text>
           </Pressable>
+
+          <Text style={styles.demoNotice}>{DEMO_DATA_NOTICE}</Text>
         </ScrollView>
       </View>
     </SafeAreaView>
@@ -397,14 +408,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: '#FCE4E4',
+    backgroundColor: colors.dangerBg,
     paddingHorizontal: 9,
     paddingVertical: 6,
     borderRadius: 6,
     marginTop: 11,
   },
   warningText: {
-    color: '#B42318',
+    color: colors.dangerText,
     fontSize: 10,
     fontWeight: '700',
   },
@@ -437,5 +448,12 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
     color: colors.white,
+  },
+  demoNotice: {
+    fontSize: 11,
+    color: colors.textSecondary,
+    textAlign: 'center',
+    marginTop: Spacing.three,
+    lineHeight: 16,
   },
 });
