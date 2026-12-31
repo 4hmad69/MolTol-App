@@ -544,6 +544,183 @@ assert.equal(switchedEmpty.summary.hasEnoughReports, false);
 assert.equal(switchedEmpty.summary.validReportCount, 0);
 assert.deepEqual(switchedEmpty.summary.shops, []);
 
+// Commit 11: above-usual-price indicator boundary, recency, approval, outlier,
+// product/area change, and Home vs. Item Prices parity tests.
+const boundaryPairs = [
+  [100, 115, 115.01],
+  [160, 184, 184.01],
+  [176, 202.4, 202.41],
+  [200, 230, 230.01],
+];
+for (const [usual, exactLimit, justAbove] of boundaryPairs) {
+  assert.equal(
+    isShopAboveUsualPrice({
+      latestPrice: exactLimit,
+      usualPrice: usual,
+      hasEnoughReports: true,
+      recentReportCount: 3,
+    }),
+    false
+  );
+  assert.equal(
+    isShopAboveUsualPrice({
+      latestPrice: justAbove,
+      usualPrice: usual,
+      hasEnoughReports: true,
+      recentReportCount: 3,
+    }),
+    true
+  );
+}
+
+assert.equal(
+  isShopAboveUsualPrice({
+    latestPrice: 150,
+    usualPrice: 100,
+    hasEnoughReports: true,
+    recentReportCount: NaN,
+  }),
+  false
+);
+assert.equal(
+  isShopAboveUsualPrice({
+    latestPrice: 150,
+    usualPrice: 100,
+    hasEnoughReports: true,
+    recentReportCount: 3,
+    thresholdRatio: 0,
+  }),
+  false
+);
+
+// Non-qualifying vs qualifying shops across area/product switches.
+const indicatorAreas = [...mockAreas];
+const indicatorReports = [
+  // Johar Town Sugar baseline (weighted median usual price = 160):
+  { id: 'i1', product_id: 'p-sugar', area_id: 'a-jt', shop_id: 's-b1', quantity: 1, quantity_unit: 'kg', original_price: 158, normalized_price: 158, comparison_unit: 'kg', is_approved: true, created_at: daysAgo(1), shops: { id: 's-b1', area_id: 'a-jt', name: 'Base Mart 1' } },
+  { id: 'i2', product_id: 'p-sugar', area_id: 'a-jt', shop_id: 's-b2', quantity: 1, quantity_unit: 'kg', original_price: 160, normalized_price: 160, comparison_unit: 'kg', is_approved: true, created_at: daysAgo(2), shops: { id: 's-b2', area_id: 'a-jt', name: 'Base Mart 2' } },
+  { id: 'i3', product_id: 'p-sugar', area_id: 'a-jt', shop_id: 's-b3', quantity: 1, quantity_unit: 'kg', original_price: 160, normalized_price: 160, comparison_unit: 'kg', is_approved: true, created_at: daysAgo(2), shops: { id: 's-b3', area_id: 'a-jt', name: 'Base Mart 3' } },
+  { id: 'i4', product_id: 'p-sugar', area_id: 'a-jt', shop_id: 's-b4', quantity: 1, quantity_unit: 'kg', original_price: 160, normalized_price: 160, comparison_unit: 'kg', is_approved: true, created_at: daysAgo(3), shops: { id: 's-b4', area_id: 'a-jt', name: 'Base Mart 4' } },
+  { id: 'i5', product_id: 'p-sugar', area_id: 'a-jt', shop_id: 's-b5', quantity: 1, quantity_unit: 'kg', original_price: 160, normalized_price: 160, comparison_unit: 'kg', is_approved: true, created_at: daysAgo(3), shops: { id: 's-b5', area_id: 'a-jt', name: 'Base Mart 5' } },
+  { id: 'i6', product_id: 'p-sugar', area_id: 'a-jt', shop_id: 's-b6', quantity: 1, quantity_unit: 'kg', original_price: 159, normalized_price: 159, comparison_unit: 'kg', is_approved: true, created_at: daysAgo(4), shops: { id: 's-b6', area_id: 'a-jt', name: 'Base Mart 6' } },
+  { id: 'i7', product_id: 'p-sugar', area_id: 'a-jt', shop_id: 's-b7', quantity: 1, quantity_unit: 'kg', original_price: 160, normalized_price: 160, comparison_unit: 'kg', is_approved: true, created_at: daysAgo(4), shops: { id: 's-b7', area_id: 'a-jt', name: 'Base Mart 7' } },
+  { id: 'i8', product_id: 'p-sugar', area_id: 'a-jt', shop_id: 's-b8', quantity: 1, quantity_unit: 'kg', original_price: 158, normalized_price: 158, comparison_unit: 'kg', is_approved: true, created_at: daysAgo(5), shops: { id: 's-b8', area_id: 'a-jt', name: 'Base Mart 8' } },
+  { id: 'i9', product_id: 'p-sugar', area_id: 'a-jt', shop_id: 's-b9', quantity: 1, quantity_unit: 'kg', original_price: 160, normalized_price: 160, comparison_unit: 'kg', is_approved: true, created_at: daysAgo(5), shops: { id: 's-b9', area_id: 'a-jt', name: 'Base Mart 9' } },
+  { id: 'i10', product_id: 'p-sugar', area_id: 'a-jt', shop_id: 's-b10', quantity: 1, quantity_unit: 'kg', original_price: 160, normalized_price: 160, comparison_unit: 'kg', is_approved: true, created_at: daysAgo(6), shops: { id: 's-b10', area_id: 'a-jt', name: 'Base Mart 10' } },
+  { id: 'i11', product_id: 'p-sugar', area_id: 'a-jt', shop_id: 's-b11', quantity: 1, quantity_unit: 'kg', original_price: 160, normalized_price: 160, comparison_unit: 'kg', is_approved: true, created_at: daysAgo(6), shops: { id: 's-b11', area_id: 'a-jt', name: 'Base Mart 11' } },
+  { id: 'i12', product_id: 'p-sugar', area_id: 'a-jt', shop_id: 's-b12', quantity: 1, quantity_unit: 'kg', original_price: 159, normalized_price: 159, comparison_unit: 'kg', is_approved: true, created_at: daysAgo(6), shops: { id: 's-b12', area_id: 'a-jt', name: 'Base Mart 12' } },
+  { id: 'i13', product_id: 'p-sugar', area_id: 'a-jt', shop_id: 's-b13', quantity: 1, quantity_unit: 'kg', original_price: 160, normalized_price: 160, comparison_unit: 'kg', is_approved: true, created_at: daysAgo(6), shops: { id: 's-b13', area_id: 'a-jt', name: 'Base Mart 13' } },
+  { id: 'i13b', product_id: 'p-sugar', area_id: 'a-jt', shop_id: 's-b14', quantity: 1, quantity_unit: 'kg', original_price: 160, normalized_price: 160, comparison_unit: 'kg', is_approved: true, created_at: daysAgo(6), shops: { id: 's-b14', area_id: 'a-jt', name: 'Base Mart 14' } },
+  { id: 'i13c', product_id: 'p-sugar', area_id: 'a-jt', shop_id: 's-b15', quantity: 1, quantity_unit: 'kg', original_price: 159, normalized_price: 159, comparison_unit: 'kg', is_approved: true, created_at: daysAgo(6), shops: { id: 's-b15', area_id: 'a-jt', name: 'Base Mart 15' } },
+  // Shop 1: 3 recent valid approved reports, latest 184 (exact 15% of 160) -> NOT flagged.
+  { id: 'i14', product_id: 'p-sugar', area_id: 'a-jt', shop_id: 's-exact', quantity: 1, quantity_unit: 'kg', original_price: 184, normalized_price: 184, comparison_unit: 'kg', is_approved: true, created_at: daysAgo(1), shops: { id: 's-exact', area_id: 'a-jt', name: 'Exact 15 Shop' } },
+  { id: 'i15', product_id: 'p-sugar', area_id: 'a-jt', shop_id: 's-exact', quantity: 1, quantity_unit: 'kg', original_price: 186, normalized_price: 186, comparison_unit: 'kg', is_approved: true, created_at: daysAgo(2), shops: { id: 's-exact', area_id: 'a-jt', name: 'Exact 15 Shop' } },
+  { id: 'i16', product_id: 'p-sugar', area_id: 'a-jt', shop_id: 's-exact', quantity: 1, quantity_unit: 'kg', original_price: 185, normalized_price: 185, comparison_unit: 'kg', is_approved: true, created_at: daysAgo(3), shops: { id: 's-exact', area_id: 'a-jt', name: 'Exact 15 Shop' } },
+  // Shop 2: 3 recent valid approved reports, latest 185 (> 15% of 160) -> FLAGGED.
+  { id: 'i17', product_id: 'p-sugar', area_id: 'a-jt', shop_id: 's-high', quantity: 1, quantity_unit: 'kg', original_price: 185, normalized_price: 185, comparison_unit: 'kg', is_approved: true, created_at: daysAgo(1), shops: { id: 's-high', area_id: 'a-jt', name: 'High Price Shop' } },
+  { id: 'i18', product_id: 'p-sugar', area_id: 'a-jt', shop_id: 's-high', quantity: 1, quantity_unit: 'kg', original_price: 188, normalized_price: 188, comparison_unit: 'kg', is_approved: true, created_at: daysAgo(2), shops: { id: 's-high', area_id: 'a-jt', name: 'High Price Shop' } },
+  { id: 'i19', product_id: 'p-sugar', area_id: 'a-jt', shop_id: 's-high', quantity: 1, quantity_unit: 'kg', original_price: 190, normalized_price: 190, comparison_unit: 'kg', is_approved: true, created_at: daysAgo(3), shops: { id: 's-high', area_id: 'a-jt', name: 'High Price Shop' } },
+  // Shop 3: 2 recent approved + 1 recent unapproved at 195 -> NOT flagged (only 2 valid approved).
+  { id: 'i20', product_id: 'p-sugar', area_id: 'a-jt', shop_id: 's-unapp', quantity: 1, quantity_unit: 'kg', original_price: 195, normalized_price: 195, comparison_unit: 'kg', is_approved: true, created_at: daysAgo(1), shops: { id: 's-unapp', area_id: 'a-jt', name: 'Unapproved Mix Shop' } },
+  { id: 'i21', product_id: 'p-sugar', area_id: 'a-jt', shop_id: 's-unapp', quantity: 1, quantity_unit: 'kg', original_price: 195, normalized_price: 195, comparison_unit: 'kg', is_approved: true, created_at: daysAgo(2), shops: { id: 's-unapp', area_id: 'a-jt', name: 'Unapproved Mix Shop' } },
+  { id: 'i22', product_id: 'p-sugar', area_id: 'a-jt', shop_id: 's-unapp', quantity: 1, quantity_unit: 'kg', original_price: 195, normalized_price: 195, comparison_unit: 'kg', is_approved: false, created_at: daysAgo(3), shops: { id: 's-unapp', area_id: 'a-jt', name: 'Unapproved Mix Shop' } },
+  // Shop 4: 2 recent + 1 stale (15 days) at 195 -> NOT flagged (only 2 recent).
+  { id: 'i23', product_id: 'p-sugar', area_id: 'a-jt', shop_id: 's-stale', quantity: 1, quantity_unit: 'kg', original_price: 195, normalized_price: 195, comparison_unit: 'kg', is_approved: true, created_at: daysAgo(1), shops: { id: 's-stale', area_id: 'a-jt', name: 'Stale Mix Shop' } },
+  { id: 'i24', product_id: 'p-sugar', area_id: 'a-jt', shop_id: 's-stale', quantity: 1, quantity_unit: 'kg', original_price: 195, normalized_price: 195, comparison_unit: 'kg', is_approved: true, created_at: daysAgo(2), shops: { id: 's-stale', area_id: 'a-jt', name: 'Stale Mix Shop' } },
+  { id: 'i25', product_id: 'p-sugar', area_id: 'a-jt', shop_id: 's-stale', quantity: 1, quantity_unit: 'kg', original_price: 195, normalized_price: 195, comparison_unit: 'kg', is_approved: true, created_at: daysAgo(15), shops: { id: 's-stale', area_id: 'a-jt', name: 'Stale Mix Shop' } },
+  // Shop 5: 3 recent, older 200 but latest dropped to 162 -> NOT flagged.
+  { id: 'i26', product_id: 'p-sugar', area_id: 'a-jt', shop_id: 's-drop', quantity: 1, quantity_unit: 'kg', original_price: 162, normalized_price: 162, comparison_unit: 'kg', is_approved: true, created_at: daysAgo(1), shops: { id: 's-drop', area_id: 'a-jt', name: 'Price Drop Shop' } },
+  { id: 'i27', product_id: 'p-sugar', area_id: 'a-jt', shop_id: 's-drop', quantity: 1, quantity_unit: 'kg', original_price: 200, normalized_price: 200, comparison_unit: 'kg', is_approved: true, created_at: daysAgo(2), shops: { id: 's-drop', area_id: 'a-jt', name: 'Price Drop Shop' } },
+  { id: 'i28', product_id: 'p-sugar', area_id: 'a-jt', shop_id: 's-drop', quantity: 1, quantity_unit: 'kg', original_price: 198, normalized_price: 198, comparison_unit: 'kg', is_approved: true, created_at: daysAgo(3), shops: { id: 's-drop', area_id: 'a-jt', name: 'Price Drop Shop' } },
+  // Different product (Shakkar) with only 2 reports total -> NO shop flagged.
+  { id: 'i29', product_id: 'p-two', area_id: 'a-jt', shop_id: 's-high', quantity: 1, quantity_unit: 'kg', original_price: 260, normalized_price: 260, comparison_unit: 'kg', is_approved: true, created_at: daysAgo(1), shops: { id: 's-high', area_id: 'a-jt', name: 'High Price Shop' } },
+  { id: 'i30', product_id: 'p-two', area_id: 'a-jt', shop_id: 's-high', quantity: 1, quantity_unit: 'kg', original_price: 270, normalized_price: 270, comparison_unit: 'kg', is_approved: true, created_at: daysAgo(2), shops: { id: 's-high', area_id: 'a-jt', name: 'High Price Shop' } },
+  // Model Town Sugar with 3 recent reports for same price 190 (all at 190 -> usual 190) -> NOT flagged.
+  { id: 'i31', product_id: 'p-sugar', area_id: 'a-mt', shop_id: 's-mt-h', quantity: 1, quantity_unit: 'kg', original_price: 190, normalized_price: 190, comparison_unit: 'kg', is_approved: true, created_at: daysAgo(1), shops: { id: 's-mt-h', area_id: 'a-mt', name: 'MT Regular Shop' } },
+  { id: 'i32', product_id: 'p-sugar', area_id: 'a-mt', shop_id: 's-mt-h', quantity: 1, quantity_unit: 'kg', original_price: 190, normalized_price: 190, comparison_unit: 'kg', is_approved: true, created_at: daysAgo(2), shops: { id: 's-mt-h', area_id: 'a-mt', name: 'MT Regular Shop' } },
+  { id: 'i33', product_id: 'p-sugar', area_id: 'a-mt', shop_id: 's-mt-h', quantity: 1, quantity_unit: 'kg', original_price: 190, normalized_price: 190, comparison_unit: 'kg', is_approved: true, created_at: daysAgo(3), shops: { id: 's-mt-h', area_id: 'a-mt', name: 'MT Regular Shop' } },
+];
+
+const indicatorClient = {
+  from: (table) => {
+    const filters = [];
+    const applyFilters = (items) =>
+      items.filter((item) =>
+        filters.every(([type, field, value]) => {
+          if (type === 'eq') return item[field] === value;
+          if (type === 'in') return value.includes(item[field]);
+          return true;
+        })
+      );
+    const getData = () => {
+      if (table === 'categories') return applyFilters(mockCategories);
+      if (table === 'areas') return applyFilters(indicatorAreas);
+      if (table === 'products') return applyFilters(mockProducts);
+      if (table === 'price_reports') return applyFilters(indicatorReports);
+      return [];
+    };
+    const chain = {
+      select: () => chain,
+      eq: (field, value) => {
+        filters.push(['eq', field, value]);
+        return chain;
+      },
+      in: (field, value) => {
+        filters.push(['in', field, value]);
+        return chain;
+      },
+      order: async () => ({ data: getData(), error: null }),
+      maybeSingle: async () => ({ data: getData()[0] || null, error: null }),
+    };
+    return chain;
+  },
+};
+
+const [indHomeJt, indItemJt, indItemShakkar, indItemMt] = await Promise.all([
+  fetchHomePriceData(indicatorClient, {
+    areaName: 'Johar Town',
+    featuredProductNames: ['White Sugar (Cheeni)', 'Shakkar (Brown Sugar)'],
+    now: fixedNow,
+  }),
+  fetchItemPriceData(indicatorClient, {
+    areaName: 'Johar Town',
+    productIdentifier: 'White Sugar (Cheeni)',
+    now: fixedNow,
+  }),
+  fetchItemPriceData(indicatorClient, {
+    areaName: 'Johar Town',
+    productIdentifier: 'Shakkar (Brown Sugar)',
+    now: fixedNow,
+  }),
+  fetchItemPriceData(indicatorClient, {
+    areaName: 'Model Town',
+    productIdentifier: 'White Sugar (Cheeni)',
+    now: fixedNow,
+  }),
+]);
+
+assert.equal(indHomeJt.ok, true);
+assert.equal(indItemJt.ok, true);
+assert.equal(indItemJt.summary.usualPrice, 160);
+assert.equal(indItemJt.summary.hasEnoughReports, true);
+
+const indHomeSugar = indHomeJt.featuredSummaries.find((s) => s.product.name === 'White Sugar (Cheeni)').summary;
+assert.equal(indHomeSugar.usualPrice, indItemJt.summary.usualPrice);
+assert.equal(indHomeSugar.validReportCount, indItemJt.summary.validReportCount);
+assert.equal(indHomeSugar.aboveUsualPriceCount, indItemJt.summary.aboveUsualPriceCount);
+
+const shopByName = (summary, name) => summary.shops.find((s) => s.name === name);
+assert.equal(shopByName(indItemJt.summary, 'Exact 15 Shop').isAboveUsualPrice, false);
+assert.equal(shopByName(indItemJt.summary, 'High Price Shop').isAboveUsualPrice, true);
+assert.equal(shopByName(indItemJt.summary, 'Unapproved Mix Shop').isAboveUsualPrice, false);
+assert.equal(shopByName(indItemJt.summary, 'Stale Mix Shop').isAboveUsualPrice, false);
+assert.equal(shopByName(indItemJt.summary, 'Price Drop Shop').isAboveUsualPrice, false);
+assert.equal(indItemJt.summary.aboveUsualPriceCount, 1);
+
+assert.equal(indItemShakkar.summary.hasEnoughReports, false);
+assert.equal(indItemShakkar.summary.aboveUsualPriceCount, 0);
+assert.equal(indItemMt.summary.aboveUsualPriceCount, 0);
+
 console.log('ALL_CALCULATION_CHECKS_PASSED');
 console.log('Johar Town Atta:', {
   usualPrice: attaSummary.usualPrice,

@@ -284,7 +284,10 @@ export function isShopAboveUsualPrice({
   if (!Number.isFinite(latestPrice) || latestPrice <= 0) {
     return false;
   }
-  if (recentReportCount < minShopReports) {
+  if (!Number.isFinite(recentReportCount) || recentReportCount < minShopReports) {
+    return false;
+  }
+  if (!Number.isFinite(thresholdRatio) || thresholdRatio <= 0) {
     return false;
   }
   return latestPrice - usualPrice * thresholdRatio > 1e-9;
@@ -342,21 +345,24 @@ export function compareShopsForProduct(
   }
 
   return [...shopMap.values()]
-    .map((entry) => ({
-      id: entry.id,
-      name: entry.name,
-      price: roundCurrency(entry.latestPrice),
-      lastReportedAt: entry.lastReportedAt,
-      totalReports: entry.totalReports,
-      reports: entry.recentReports,
-      recentReports: entry.recentReports,
-      isAboveUsualPrice: isShopAboveUsualPrice({
-        latestPrice: entry.latestPrice,
-        usualPrice,
-        hasEnoughReports,
-        recentReportCount: entry.recentReports,
-      }),
-    }))
+    .map((entry) => {
+      const price = roundCurrency(entry.latestPrice);
+      return {
+        id: entry.id,
+        name: entry.name,
+        price,
+        lastReportedAt: entry.lastReportedAt,
+        totalReports: entry.totalReports,
+        reports: entry.recentReports,
+        recentReports: entry.recentReports,
+        isAboveUsualPrice: isShopAboveUsualPrice({
+          latestPrice: price,
+          usualPrice,
+          hasEnoughReports,
+          recentReportCount: entry.recentReports,
+        }),
+      };
+    })
     .sort((a, b) => {
       if (a.price !== b.price) {
         return a.price - b.price;
@@ -384,8 +390,13 @@ export function summarizeProductPrices(
     recentDays,
   });
 
+  const aboveUsualPriceCount = shops.filter(
+    (shop) => shop.isAboveUsualPrice
+  ).length;
+
   return {
     ...usualSummary,
     shops,
+    aboveUsualPriceCount,
   };
 }
