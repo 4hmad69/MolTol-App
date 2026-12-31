@@ -27,12 +27,16 @@ export {
 } from './demoData.js';
 export {
   ABOVE_USUAL_THRESHOLD_RATIO,
+  ALL_AREAS_DESCRIPTION,
+  ALL_AREAS_ID,
+  ALL_AREAS_NAME,
   DATA_SOURCE_DEMO,
   DEFAULT_AREA_NAME,
   MIN_REPORTS_FOR_USUAL_PRICE,
   MIN_SHOP_REPORTS_FOR_FLAG,
   OUTLIER_IQR_MULTIPLIER,
   RECENT_DAYS_WINDOW,
+  createAllAreasSelection,
   createArea,
   createCategory,
   createPriceReport,
@@ -40,5 +44,6 @@ export {
   createShop,
   getComparisonUnitFromProductUnit,
   getSingleParam,
+  isAllAreasSelection,
   slugify,
 } from './models.js';

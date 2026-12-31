@@ -1,5 +1,9 @@
 import { categories as localCategories } from '../data/catalog.js';
-import { slugify } from '../data/models.js';
+import {
+  createAllAreasSelection,
+  isAllAreasSelection,
+  slugify,
+} from '../data/models.js';
 import { summarizeProductPrices } from '../utils/priceCalculation.js';
 
 export const LOAD_PRICES_ERROR_MESSAGE =
@@ -31,6 +35,7 @@ export function mapDbReportToCalculationReport(row) {
     id: row.id,
     productId: row.product_id,
     areaId: row.area_id,
+    areaName: row.areas?.name || null,
     shopId: row.shop_id,
     shopAreaId: row.shops?.area_id ?? null,
     shopName: row.shops?.name || 'Unknown Shop',
@@ -196,7 +201,7 @@ export async function fetchAreaReports(
     let query = client
       .from('price_reports')
       .select(
-        'id, product_id, area_id, shop_id, submitted_by, quantity, quantity_unit, original_price, normalized_price, comparison_unit, is_approved, created_at, shops(id, area_id, name)'
+        'id, product_id, area_id, shop_id, submitted_by, quantity, quantity_unit, original_price, normalized_price, comparison_unit, is_approved, created_at, areas(id, name), shops(id, area_id, name)'
       )
       .eq('area_id', areaId)
       .eq('is_approved', true);
@@ -234,6 +239,98 @@ export async function fetchAreaReports(
           return false;
         }
         if (report.shopAreaId && report.shopAreaId !== areaId) {
+          return false;
+        }
+        if (productId && report.productId !== productId) {
+          return false;
+        }
+        if (productIdSet && !productIdSet.has(report.productId)) {
+          return false;
+        }
+        return true;
+      });
+
+    return {
+      data: filteredReports,
+      error: null,
+      errorMessage: null,
+    };
+  } catch (error) {
+    return {
+      data: [],
+      error,
+      errorMessage: getFriendlyLoadErrorMessage(error),
+    };
+  }
+}
+
+export async function fetchAllAreasReports(
+  client,
+  { productId, productIds, areaById } = {}
+) {
+  if (!client || typeof client.from !== 'function') {
+    return {
+      data: [],
+      error: new Error('Supabase client is not configured.'),
+      errorMessage: 'Supabase is not configured. Check your environment settings.',
+    };
+  }
+
+  if (Array.isArray(productIds) && productIds.length === 0) {
+    return {
+      data: [],
+      error: null,
+      errorMessage: null,
+    };
+  }
+
+  try {
+    let query = client
+      .from('price_reports')
+      .select(
+        'id, product_id, area_id, shop_id, submitted_by, quantity, quantity_unit, original_price, normalized_price, comparison_unit, is_approved, created_at, areas(id, name), shops(id, area_id, name)'
+      )
+      .eq('is_approved', true);
+
+    if (productId) {
+      query = query.eq('product_id', productId);
+    } else if (Array.isArray(productIds) && productIds.length > 0) {
+      query = query.in('product_id', productIds);
+    }
+
+    query = query.order('created_at', { ascending: false });
+
+    const { data, error } = await query;
+
+    if (error) {
+      return {
+        data: [],
+        error,
+        errorMessage: getFriendlyLoadErrorMessage(error),
+      };
+    }
+
+    const productIdSet =
+      !productId && Array.isArray(productIds) && productIds.length > 0
+        ? new Set(productIds)
+        : null;
+
+    const filteredReports = (data || [])
+      .map((row) => {
+        const mapped = mapDbReportToCalculationReport(row);
+        if (!mapped.areaName && areaById && areaById.has(mapped.areaId)) {
+          mapped.areaName = areaById.get(mapped.areaId).name;
+        }
+        return mapped;
+      })
+      .filter((report) => {
+        if (!report.isApproved) {
+          return false;
+        }
+        if (!report.areaId) {
+          return false;
+        }
+        if (report.shopAreaId && report.shopAreaId !== report.areaId) {
           return false;
         }
         if (productId && report.productId !== productId) {
@@ -326,15 +423,18 @@ export async function fetchHomePriceData(
       };
     }
 
+    const isAllAreas = isAllAreasSelection(areaName);
     const areaSlug = slugify(areaName);
-    const selectedArea =
-      (areaSlug ? dbAreas.find((a) => a.slug === areaSlug) : null) ||
-      (areaName ? null : dbAreas[0] || null);
+    const selectedArea = isAllAreas
+      ? createAllAreasSelection()
+      : (areaSlug ? dbAreas.find((a) => a.slug === areaSlug) : null) ||
+        (areaName ? null : dbAreas[0] || null);
 
     if (!selectedArea) {
       return {
         ok: false,
         area: null,
+        isAllAreas: false,
         categories: [],
         featuredSummaries: [],
         error: new Error('Area not found.'),
@@ -342,6 +442,7 @@ export async function fetchHomePriceData(
       };
     }
 
+    const areaById = new Map(dbAreas.map((area) => [area.id, area]));
     const dbProducts = productsRes.data;
     const productBySlug = new Map(dbProducts.map((p) => [p.slug, p]));
     const productsByCategoryId = new Map();
@@ -378,15 +479,18 @@ export async function fetchHomePriceData(
 
     const reportsRes =
       dbProducts.length > 0
-        ? await fetchAreaReports(client, {
-            areaId: selectedArea.id,
-          })
+        ? isAllAreas
+          ? await fetchAllAreasReports(client, { areaById })
+          : await fetchAreaReports(client, {
+              areaId: selectedArea.id,
+            })
         : { data: [], error: null, errorMessage: null };
 
     if (reportsRes.error) {
       return {
         ok: false,
         area: selectedArea,
+        isAllAreas,
         categories: mappedCategories,
         products: dbProducts,
         featuredSummaries: [],
@@ -400,7 +504,7 @@ export async function fetchHomePriceData(
     const productSummaries = dbProducts.map((product) => {
       const category = categoryById.get(product.categoryId) || null;
       const summary = summarizeProductPrices(reportsRes.data, {
-        areaId: selectedArea.id,
+        areaId: isAllAreas ? undefined : selectedArea.id,
         productId: product.id,
         now,
       });
@@ -421,10 +525,12 @@ export async function fetchHomePriceData(
     return {
       ok: true,
       area: selectedArea,
+      isAllAreas,
       categories: mappedCategories,
       products: dbProducts,
       featuredSummaries,
       productSummaries,
+      areaCount: dbAreas.length,
       error: null,
       errorMessage: null,
     };
@@ -457,13 +563,15 @@ export async function fetchItemPriceData(
   }
 
   try {
+    const isAllAreas = isAllAreasSelection(areaName);
     const areaSlug = slugify(areaName);
     const productSlug = slugify(productIdentifier);
 
-    if (!areaSlug) {
+    if (!isAllAreas && !areaSlug) {
       return {
         ok: false,
         area: null,
+        isAllAreas: false,
         product: null,
         summary: null,
         reports: [],
@@ -476,6 +584,7 @@ export async function fetchItemPriceData(
       return {
         ok: false,
         area: null,
+        isAllAreas,
         product: null,
         summary: null,
         reports: [],
@@ -484,19 +593,29 @@ export async function fetchItemPriceData(
       };
     }
 
-    const [areaRes, productRes] = await Promise.all([
-      client.from('areas').select('id, slug, name').eq('slug', areaSlug).maybeSingle(),
-      client
-        .from('products')
-        .select('id, slug, category_id, name, unit, comparison_unit')
-        .eq('slug', productSlug)
-        .maybeSingle(),
-    ]);
+    const [areaRes, productRes] = isAllAreas
+      ? [
+          { data: createAllAreasSelection(), error: null },
+          await client
+            .from('products')
+            .select('id, slug, category_id, name, unit, comparison_unit')
+            .eq('slug', productSlug)
+            .maybeSingle(),
+        ]
+      : await Promise.all([
+          client.from('areas').select('id, slug, name').eq('slug', areaSlug).maybeSingle(),
+          client
+            .from('products')
+            .select('id, slug, category_id, name, unit, comparison_unit')
+            .eq('slug', productSlug)
+            .maybeSingle(),
+        ]);
 
     if (areaRes.error) {
       return {
         ok: false,
         area: null,
+        isAllAreas,
         product: null,
         summary: null,
         reports: [],
@@ -509,6 +628,7 @@ export async function fetchItemPriceData(
       return {
         ok: false,
         area: null,
+        isAllAreas,
         product: null,
         summary: null,
         reports: [],
@@ -521,6 +641,7 @@ export async function fetchItemPriceData(
       return {
         ok: false,
         area: null,
+        isAllAreas: false,
         product: null,
         summary: null,
         reports: [],
@@ -533,6 +654,7 @@ export async function fetchItemPriceData(
       return {
         ok: false,
         area: areaRes.data,
+        isAllAreas,
         product: null,
         summary: null,
         reports: [],
@@ -550,15 +672,18 @@ export async function fetchItemPriceData(
       comparisonUnit: productRes.data.comparison_unit,
     };
 
-    const reportsRes = await fetchAreaReports(client, {
-      areaId: areaRes.data.id,
-      productId: product.id,
-    });
+    const reportsRes = isAllAreas
+      ? await fetchAllAreasReports(client, { productId: product.id })
+      : await fetchAreaReports(client, {
+          areaId: areaRes.data.id,
+          productId: product.id,
+        });
 
     if (reportsRes.error) {
       return {
         ok: false,
         area: areaRes.data,
+        isAllAreas,
         product,
         summary: null,
         reports: [],
@@ -568,7 +693,7 @@ export async function fetchItemPriceData(
     }
 
     const summary = summarizeProductPrices(reportsRes.data, {
-      areaId: areaRes.data.id,
+      areaId: isAllAreas ? undefined : areaRes.data.id,
       productId: product.id,
       now,
     });
@@ -576,6 +701,7 @@ export async function fetchItemPriceData(
     return {
       ok: true,
       area: areaRes.data,
+      isAllAreas,
       product,
       summary,
       reports: reportsRes.data,

@@ -1124,6 +1124,106 @@ assert.equal(shopFailSubmit.ok, false);
 assert.equal(shopFailSubmit.title, 'Report not sent');
 assert.ok(!shopFailSubmit.error.includes('rls blocked'));
 
+// All Areas aggregation: combines approved reports across neighbourhoods,
+// preserves median/recency/outlier rules, keeps distinct same-name shops
+// separate across areas, attaches actual areaName, and sorts cheapest first.
+const allAreasMockAreas = [
+  { id: 'a-jt', slug: 'johar-town', name: 'Johar Town' },
+  { id: 'a-mt', slug: 'model-town', name: 'Model Town' },
+  { id: 'a-gl', slug: 'gulberg', name: 'Gulberg' },
+];
+const allAreasMockReports = [
+  { id: 'aa1', product_id: 'p-sugar', area_id: 'a-jt', shop_id: 's-jt-1', quantity: 1, quantity_unit: 'kg', original_price: 170, normalized_price: 170, comparison_unit: 'kg', is_approved: true, created_at: daysAgo(1), areas: { id: 'a-jt', name: 'Johar Town' }, shops: { id: 's-jt-1', area_id: 'a-jt', name: 'Fresh Mart' } },
+  { id: 'aa2', product_id: 'p-sugar', area_id: 'a-mt', shop_id: 's-mt-1', quantity: 1, quantity_unit: 'kg', original_price: 165, normalized_price: 165, comparison_unit: 'kg', is_approved: true, created_at: daysAgo(1), areas: { id: 'a-mt', name: 'Model Town' }, shops: { id: 's-mt-1', area_id: 'a-mt', name: 'Fresh Mart' } },
+  { id: 'aa3', product_id: 'p-sugar', area_id: 'a-gl', shop_id: 's-gl-1', quantity: 1, quantity_unit: 'kg', original_price: 175, normalized_price: 175, comparison_unit: 'kg', is_approved: true, created_at: daysAgo(2), areas: { id: 'a-gl', name: 'Gulberg' }, shops: { id: 's-gl-1', area_id: 'a-gl', name: 'Liberty Store' } },
+  { id: 'aa4', product_id: 'p-sugar', area_id: 'a-gl', shop_id: 's-gl-1', quantity: 1, quantity_unit: 'kg', original_price: 1900, normalized_price: 1900, comparison_unit: 'kg', is_approved: true, created_at: daysAgo(1), areas: { id: 'a-gl', name: 'Gulberg' }, shops: { id: 's-gl-1', area_id: 'a-gl', name: 'Liberty Store' } },
+  { id: 'aa5', product_id: 'p-sugar', area_id: 'a-mt', shop_id: 's-mt-2', quantity: 1, quantity_unit: 'kg', original_price: 120, normalized_price: 120, comparison_unit: 'kg', is_approved: false, created_at: daysAgo(1), areas: { id: 'a-mt', name: 'Model Town' }, shops: { id: 's-mt-2', area_id: 'a-mt', name: 'Unapproved Shop' } },
+  // Cross-area mismatch must still be dropped.
+  { id: 'aa6', product_id: 'p-sugar', area_id: 'a-jt', shop_id: 's-bad', quantity: 1, quantity_unit: 'kg', original_price: 110, normalized_price: 110, comparison_unit: 'kg', is_approved: true, created_at: daysAgo(1), areas: { id: 'a-jt', name: 'Johar Town' }, shops: { id: 's-bad', area_id: 'a-mt', name: 'Bad Area Shop' } },
+];
+const allAreasClient = {
+  from: (table) => {
+    const filters = [];
+    const apply = (rows) =>
+      rows.filter((row) =>
+        filters.every(([type, field, value]) => {
+          if (type === 'eq') return row[field] === value;
+          if (type === 'in') return value.includes(row[field]);
+          return true;
+        })
+      );
+    const getData = () => {
+      if (table === 'categories') return apply(mockCategories);
+      if (table === 'areas') return apply(allAreasMockAreas);
+      if (table === 'products') return apply(mockProducts);
+      if (table === 'price_reports') return apply(allAreasMockReports);
+      return [];
+    };
+    const chain = {
+      select: () => chain,
+      eq: (field, value) => {
+        filters.push(['eq', field, value]);
+        return chain;
+      },
+      in: (field, value) => {
+        filters.push(['in', field, value]);
+        return chain;
+      },
+      order: async () => ({ data: getData(), error: null }),
+      maybeSingle: async () => ({ data: getData()[0] || null, error: null }),
+    };
+    return chain;
+  },
+};
+
+const allAreasHome = await fetchHomePriceData(allAreasClient, {
+  areaName: 'All Areas',
+  featuredProductNames: ['White Sugar (Cheeni)'],
+  now: fixedNow,
+});
+assert.equal(allAreasHome.ok, true);
+assert.equal(allAreasHome.isAllAreas, true);
+assert.equal(allAreasHome.area.id, null);
+assert.equal(allAreasHome.area.name, 'All Areas');
+assert.equal(allAreasHome.featuredSummaries[0].summary.hasEnoughReports, true);
+assert.equal(allAreasHome.featuredSummaries[0].summary.excludedOutlierCount, 1);
+assert.equal(allAreasHome.featuredSummaries[0].summary.usualPrice, 170);
+
+const allAreasItem = await fetchItemPriceData(allAreasClient, {
+  areaName: 'All Areas',
+  productIdentifier: 'White Sugar (Cheeni)',
+  now: fixedNow,
+});
+assert.equal(allAreasItem.ok, true);
+assert.equal(allAreasItem.isAllAreas, true);
+assert.equal(allAreasItem.summary.usualPrice, 170);
+assert.deepEqual(
+  allAreasItem.summary.shops.map((s) => ({
+    name: s.name,
+    areaName: s.areaName,
+    price: s.price,
+  })),
+  [
+    { name: 'Fresh Mart', areaName: 'Model Town', price: 165 },
+    { name: 'Fresh Mart', areaName: 'Johar Town', price: 170 },
+    { name: 'Liberty Store', areaName: 'Gulberg', price: 175 },
+  ]
+);
+
+// Individual area remains strictly isolated after querying All Areas.
+const singleAreaAfterAll = await fetchItemPriceData(allAreasClient, {
+  areaName: 'Johar Town',
+  productIdentifier: 'White Sugar (Cheeni)',
+  now: fixedNow,
+});
+assert.equal(singleAreaAfterAll.ok, true);
+assert.equal(singleAreaAfterAll.isAllAreas, false);
+assert.equal(singleAreaAfterAll.summary.hasEnoughReports, false);
+assert.deepEqual(
+  singleAreaAfterAll.summary.shops.map((s) => ({ name: s.name, price: s.price })),
+  [{ name: 'Fresh Mart', price: 170 }]
+);
+
 console.log('ALL_CALCULATION_CHECKS_PASSED');
 console.log('Johar Town Atta:', {
   usualPrice: attaSummary.usualPrice,

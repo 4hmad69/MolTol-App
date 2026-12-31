@@ -4,11 +4,15 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
+  ALL_AREAS_NAME,
+  areas as catalogAreas,
+  createAllAreasSelection,
   defaultArea,
   defaultProduct,
   findProduct,
   getAreaByName,
   getSingleParam,
+  isAllAreasSelection,
 } from '../src/data/index.js';
 import {
   ensureAnonymousSession,
@@ -28,7 +32,7 @@ import {
   validateSignupInput,
 } from '../src/lib/auth.js';
 import { fetchHomePriceData, fetchItemPriceData } from '../src/lib/priceQueries.js';
-import { fetchShopsForArea, submitPriceReport } from '../src/lib/priceReports.js';
+import { fetchShopsForArea, resolveAreaRecord, submitPriceReport } from '../src/lib/priceReports.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
@@ -38,10 +42,16 @@ function readRepoFile(relativePath) {
 }
 
 const layoutSource = readRepoFile('src/app/_layout.jsx');
+const tabsSource = readRepoFile('src/components/app-tabs.jsx');
+const webTabsSource = readRepoFile('src/components/app-tabs.web.tsx');
 const homeSource = readRepoFile('src/app/(tabs)/index.jsx');
+const compareSource = readRepoFile('src/app/(tabs)/compare.jsx');
+const reportTabSource = readRepoFile('src/app/(tabs)/report.jsx');
+const accountSource = readRepoFile('src/app/(tabs)/account.jsx');
 const chooseAreaSource = readRepoFile('src/app/choose-area.jsx');
 const itemPricesSource = readRepoFile('src/app/item-prices.jsx');
 const reportPriceSource = readRepoFile('src/app/report-price.jsx');
+const reportPriceViewSource = readRepoFile('src/components/ReportPriceView.jsx');
 const loginSource = readRepoFile('src/app/login.jsx');
 const signupSource = readRepoFile('src/app/signup.jsx');
 const rlsMigrationSource = readRepoFile('supabase/migrations/002_email_auth_rls.sql');
@@ -60,7 +70,40 @@ for (const screenName of [
   );
 }
 assert.ok(layoutSource.includes('AuthProvider'), 'Root layout must wrap app in AuthProvider');
+assert.ok(layoutSource.includes('AreaProvider'), 'Root layout must wrap app in AreaProvider');
 assert.ok(!layoutSource.includes('useAnonymousAuth'), 'Root layout must not start anonymous auth');
+
+// Verify four primary tabs and unified web tabs export.
+for (const tabName of ['index', 'compare', 'report', 'account']) {
+  assert.ok(tabsSource.includes(`name="${tabName}"`), `Tabs must register ${tabName}`);
+}
+assert.ok(webTabsSource.includes('./app-tabs.jsx'), 'Web tabs must reuse native tab definition');
+
+const tabsDir = path.join(repoRoot, 'src/app/(tabs)');
+const tabRoutes = fs
+  .readdirSync(tabsDir)
+  .filter((name) => !name.startsWith('.'))
+  .sort();
+assert.deepEqual(tabRoutes, [
+  '_layout.jsx',
+  'account.jsx',
+  'compare.jsx',
+  'index.jsx',
+  'report.jsx',
+]);
+
+// Verify Home compact header, Account screen logout, and shared ReportPriceView.
+assert.ok(!homeSource.includes('logoutPill'), 'Home header must not duplicate prominent logout button');
+assert.ok(homeSource.includes('openAccount'), 'Home header must navigate registered users to Account');
+assert.ok(accountSource.includes('signOut'), 'Account screen must provide logout');
+assert.ok(accountSource.includes('user?.email'), 'Account screen must display actual user email');
+assert.ok(accountSource.includes('/login') && accountSource.includes('/signup'), 'Account screen must link to login and signup');
+assert.ok(reportTabSource.includes('ReportPriceView'), 'Report tab must reuse ReportPriceView');
+assert.ok(reportPriceSource.includes('ReportPriceView'), 'Report stack screen must reuse ReportPriceView');
+assert.ok(compareSource.includes('/item-prices'), 'Compare tab must open existing Item Prices screen');
+assert.ok(chooseAreaSource.includes('ALL_AREAS_NAME'), 'Choose Area must display All Areas option');
+assert.equal(catalogAreas.length, 14, 'All 14 neighbourhoods must remain in catalog');
+assert.ok(itemPricesSource.includes('shop.areaName'), 'Item Prices must display shop neighbourhood in All Areas mode');
 
 const appDir = path.join(repoRoot, 'src/app');
 const topLevelRoutes = fs
@@ -92,16 +135,21 @@ assert.match(itemPricesSource, /pathname:\s*['"]\/report-price['"]/);
 assert.match(itemPricesSource, /item:\s*productName,\s*area:\s*currentAreaName/);
 
 // Verify Report Price -> Home context contract and duplicate-submit lock.
-assert.match(reportPriceSource, /router\.replace\(\{\s*pathname:\s*["']\/["'],\s*params:\s*\{\s*area:\s*result\.area\.name,\s*item:\s*result\.product\.name/);
-assert.match(reportPriceSource, /hasSubmittedRef/);
-assert.match(reportPriceSource, /isSubmittingRef/);
+assert.match(reportPriceViewSource, /router\.replace\(\{\s*pathname:\s*["']\/["'],\s*params:\s*\{\s*area:\s*result\.area\.name,\s*item:\s*result\.product\.name/);
+assert.match(reportPriceViewSource, /hasSubmittedRef/);
+assert.match(reportPriceViewSource, /isSubmittingRef/);
+assert.match(reportPriceViewSource, /requiresSpecificArea/);
 
 // Verify no demo fallbacks remain in any route screen.
 for (const [label, source] of [
   ['home', homeSource],
+  ['compare', compareSource],
+  ['report-tab', reportTabSource],
+  ['account', accountSource],
   ['choose-area', chooseAreaSource],
   ['item-prices', itemPricesSource],
   ['report-price', reportPriceSource],
+  ['report-price-view', reportPriceViewSource],
   ['login', loginSource],
   ['signup', signupSource],
 ]) {
@@ -510,5 +558,34 @@ assert.equal(
   2
 );
 assert.ok(!/drop\s+table|delete\s+from|truncate/i.test(rlsMigrationSource));
+
+// Verify All Areas helpers and strict rejection for reporting/shop creation.
+assert.equal(isAllAreasSelection('All Areas'), true);
+assert.equal(isAllAreasSelection('all-areas'), true);
+assert.equal(isAllAreasSelection('Johar Town'), false);
+assert.equal(createAllAreasSelection().id, null);
+assert.equal(createAllAreasSelection().isAllAreas, true);
+assert.deepEqual(
+  getSafeAuthRedirect({ redirect: '/report', area: 'Johar Town' }),
+  { pathname: '/report', params: { area: 'Johar Town' } }
+);
+assert.deepEqual(
+  getSafeAuthRedirect({ redirect: '/account', area: ALL_AREAS_NAME }),
+  { pathname: '/account', params: { area: ALL_AREAS_NAME } }
+);
+
+const allAreasResolve = await resolveAreaRecord(mockClient, ALL_AREAS_NAME);
+assert.ok(allAreasResolve.error);
+assert.equal(allAreasResolve.data, null);
+
+const allAreasWriteAttemptsBefore = writeAttempts;
+const allAreasReport = await submitPriceReport(
+  makeReportClient({ user: { id: 'reg-1', email: 'reg@example.com', is_anonymous: false }, expires_at: futureExp }),
+  { ...baseReportPayload, areaName: ALL_AREAS_NAME }
+);
+assert.equal(allAreasReport.ok, false);
+assert.equal(allAreasReport.requiresSpecificArea, true);
+assert.equal(allAreasReport.field, 'area');
+assert.equal(writeAttempts, allAreasWriteAttemptsBefore);
 
 console.log('ALL_NAVIGATION_CHECKS_PASSED');

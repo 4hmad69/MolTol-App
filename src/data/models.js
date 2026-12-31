@@ -5,6 +5,10 @@ export const RECENT_DAYS_WINDOW = 14;
 export const OUTLIER_IQR_MULTIPLIER = 1.5;
 export const DATA_SOURCE_DEMO = 'demo';
 export const DEFAULT_AREA_NAME = 'Johar Town';
+export const ALL_AREAS_ID = 'all-areas';
+export const ALL_AREAS_NAME = 'All Areas';
+export const ALL_AREAS_DESCRIPTION =
+  'View grocery prices across all neighbourhoods.';
 
 export function slugify(value) {
   return String(value ?? '')
@@ -13,6 +17,27 @@ export function slugify(value) {
     .replace(/&/g, 'and')
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
+}
+
+export function isAllAreasSelection(value) {
+  if (value && typeof value === 'object') {
+    if (value.isAllAreas === true) {
+      return true;
+    }
+    return isAllAreasSelection(value.slug || value.name || '');
+  }
+  const normalized = slugify(value);
+  return normalized === ALL_AREAS_ID || normalized === 'all';
+}
+
+export function createAllAreasSelection() {
+  return {
+    id: null,
+    slug: ALL_AREAS_ID,
+    name: ALL_AREAS_NAME,
+    description: ALL_AREAS_DESCRIPTION,
+    isAllAreas: true,
+  };
 }
 
 export function getSingleParam(value, fallback = '') {

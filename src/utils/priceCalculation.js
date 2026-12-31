@@ -308,7 +308,12 @@ export function compareShopsForProduct(
   const shopMap = new Map();
 
   for (const report of validReports) {
-    const key = report.shopId || String(report.shopName || '').trim().toLowerCase();
+    const normalizedShopName = String(report.shopName || '').trim().toLowerCase();
+    const key =
+      report.shopId ||
+      (normalizedShopName
+        ? `${report.areaId || 'area'}:${normalizedShopName}`
+        : '');
     if (!key) {
       continue;
     }
@@ -320,6 +325,8 @@ export function compareShopsForProduct(
       shopMap.set(key, {
         id: report.shopId || key,
         name: report.shopName || 'Unknown Shop',
+        areaId: report.areaId || report.shopAreaId || null,
+        areaName: report.areaName || null,
         latestPrice: Number(report.normalizedPrice),
         lastReportedAt: report.createdAt,
         lastReportedTime: reportTime,
@@ -341,6 +348,12 @@ export function compareShopsForProduct(
       if (report.shopName) {
         entry.name = report.shopName;
       }
+      if (report.areaId || report.shopAreaId) {
+        entry.areaId = report.areaId || report.shopAreaId;
+      }
+      if (report.areaName) {
+        entry.areaName = report.areaName;
+      }
     }
   }
 
@@ -350,6 +363,8 @@ export function compareShopsForProduct(
       return {
         id: entry.id,
         name: entry.name,
+        areaId: entry.areaId,
+        areaName: entry.areaName,
         price,
         lastReportedAt: entry.lastReportedAt,
         totalReports: entry.totalReports,
@@ -367,7 +382,11 @@ export function compareShopsForProduct(
       if (a.price !== b.price) {
         return a.price - b.price;
       }
-      return a.name.localeCompare(b.name);
+      const nameCompare = a.name.localeCompare(b.name);
+      if (nameCompare !== 0) {
+        return nameCompare;
+      }
+      return String(a.areaName || '').localeCompare(String(b.areaName || ''));
     });
 }
 

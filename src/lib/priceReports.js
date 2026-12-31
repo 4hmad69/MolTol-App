@@ -1,4 +1,4 @@
-import { slugify } from '../data/models.js';
+import { isAllAreasSelection, slugify } from '../data/models.js';
 import { validatePriceReportInput } from '../utils/priceNormalization.js';
 import { getActiveAuthenticatedSession } from './auth.js';
 
@@ -91,6 +91,15 @@ export async function resolveAreaRecord(client, areaIdentifier) {
       data: null,
       error,
       errorMessage: 'Please select a neighbourhood area.',
+    };
+  }
+
+  if (isAllAreasSelection(raw)) {
+    const error = new Error('All Areas cannot be used as a shop neighbourhood.');
+    return {
+      data: null,
+      error,
+      errorMessage: 'Please select a specific neighbourhood before reporting a price.',
     };
   }
 
@@ -274,6 +283,18 @@ export async function submitPriceReport(
   client,
   { areaName, product, selectedShop, newShopName, quantity, price }
 ) {
+  if (isAllAreasSelection(areaName)) {
+    return {
+      ok: false,
+      title: 'Choose a neighbourhood',
+      error:
+        'All Areas is only for browsing and comparing prices. Please select a specific neighbourhood before submitting a price report.',
+      field: 'area',
+      requiresSpecificArea: true,
+      rawError: null,
+    };
+  }
+
   const validation = validatePriceReportInput({
     product,
     area: areaName,

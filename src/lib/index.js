@@ -17,6 +17,7 @@ export {
 } from './auth.js';
 export {
   LOAD_PRICES_ERROR_MESSAGE,
+  fetchAllAreasReports,
   fetchAreaReports,
   fetchAreas,
   fetchCategories,

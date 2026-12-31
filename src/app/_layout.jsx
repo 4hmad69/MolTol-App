@@ -1,6 +1,7 @@
 import { DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 
 import { Colors } from '@/constants/theme';
+import { AreaProvider } from '@/contexts/AreaContext';
 import { AuthProvider } from '@/contexts/AuthContext';
 
 const MolTolLightTheme = {
@@ -21,14 +22,16 @@ export default function RootLayout() {
   return (
     <ThemeProvider value={MolTolLightTheme}>
       <AuthProvider>
-        <Stack screenOptions={{ headerShown: false }}>
-          <Stack.Screen name="(tabs)" />
-          <Stack.Screen name="choose-area" />
-          <Stack.Screen name="item-prices" />
-          <Stack.Screen name="report-price" />
-          <Stack.Screen name="login" />
-          <Stack.Screen name="signup" />
-        </Stack>
+        <AreaProvider>
+          <Stack screenOptions={{ headerShown: false }}>
+            <Stack.Screen name="(tabs)" />
+            <Stack.Screen name="choose-area" />
+            <Stack.Screen name="item-prices" />
+            <Stack.Screen name="report-price" />
+            <Stack.Screen name="login" />
+            <Stack.Screen name="signup" />
+          </Stack>
+        </AreaProvider>
       </AuthProvider>
     </ThemeProvider>
   );

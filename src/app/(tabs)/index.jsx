@@ -2,8 +2,6 @@ import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ActivityIndicator,
-  Alert,
   FlatList,
   Pressable,
   RefreshControl,
@@ -28,8 +26,13 @@ import {
   TouchTarget,
   Typography,
 } from "@/constants/theme";
+import { useArea } from "@/contexts/AreaContext";
 import { useAuth } from "@/contexts/AuthContext";
-import { defaultArea, featuredProductNames, getSingleParam } from "@/data";
+import {
+  featuredProductNames,
+  getSingleParam,
+  isAllAreasSelection,
+} from "@/data";
 import { fetchHomePriceData, supabase } from "@/lib";
 import { formatCurrency } from "@/utils";
 
@@ -79,17 +82,19 @@ export default function HomeScreen() {
   const {
     user,
     isAuthenticated,
-    isAnonymous,
     loading: authLoading,
-    signOut,
   } = useAuth();
+  const {
+    selectedArea: contextArea,
+    loading: areaLoading,
+    setArea: setContextArea,
+    cachedCatalog,
+    updateCatalogCache,
+  } = useArea();
   const { area } = useLocalSearchParams();
   const areaParam = getSingleParam(area);
-  const [signingOut, setSigningOut] = useState(false);
-  const [selectedArea, setSelectedArea] = useState(
-    areaParam || defaultArea.name,
-  );
-  const activeArea = areaParam || selectedArea;
+  const activeArea = areaParam || contextArea;
+  const isAllAreas = isAllAreasSelection(activeArea);
   const [categories, setCategories] = useState([]);
   const [featuredSummaries, setFeaturedSummaries] = useState([]);
   const [productSummaries, setProductSummaries] = useState([]);
@@ -107,9 +112,9 @@ export default function HomeScreen() {
 
   useEffect(() => {
     if (areaParam) {
-      setSelectedArea(areaParam);
+      setContextArea(areaParam);
     }
-  }, [areaParam]);
+  }, [areaParam, setContextArea]);
 
   const updateChipScrollCue = useCallback(() => {
     const { layoutWidth, contentWidth, offsetX } = chipsMetricsRef.current;
@@ -119,6 +124,26 @@ export default function HomeScreen() {
 
   const loadHomeData = useCallback(
     async ({ isRefresh = false, isBackground = false } = {}) => {
+      if (areaLoading) {
+        return;
+      }
+
+      if (
+        !isRefresh &&
+        cachedCatalog &&
+        cachedCatalog.areaName === activeArea &&
+        Array.isArray(cachedCatalog.productSummaries) &&
+        loadedAreaRef.current !== activeArea
+      ) {
+        setCategories(sortCategoriesByUsefulness(cachedCatalog.categories || []));
+        setFeaturedSummaries(cachedCatalog.featuredSummaries || []);
+        setProductSummaries(cachedCatalog.productSummaries);
+        setErrorMessage(null);
+        setLoading(false);
+        loadedAreaRef.current = activeArea;
+        return;
+      }
+
       const requestId = latestRequestIdRef.current + 1;
       latestRequestIdRef.current = requestId;
 
@@ -154,12 +179,18 @@ export default function HomeScreen() {
           setErrorMessage(result.errorMessage);
           loadedAreaRef.current = null;
         } else {
-          setCategories(sortCategoriesByUsefulness(result.categories));
+          const sortedCategories = sortCategoriesByUsefulness(result.categories);
+          const summaries = result.productSummaries || result.featuredSummaries;
+          setCategories(sortedCategories);
           setFeaturedSummaries(result.featuredSummaries);
-          setProductSummaries(
-            result.productSummaries || result.featuredSummaries,
-          );
+          setProductSummaries(summaries);
           loadedAreaRef.current = activeArea;
+          updateCatalogCache(activeArea, {
+            categories: result.categories,
+            featuredSummaries: result.featuredSummaries,
+            productSummaries: summaries,
+            areaCount: result.areaCount,
+          });
         }
       } catch {
         if (latestRequestIdRef.current !== requestId) {
@@ -182,14 +213,17 @@ export default function HomeScreen() {
         }
       }
     },
-    [activeArea],
+    [activeArea, areaLoading, cachedCatalog, updateCatalogCache],
   );
 
   useFocusEffect(
     useCallback(() => {
+      if (areaLoading) {
+        return;
+      }
       const hasLoadedSameArea = loadedAreaRef.current === activeArea;
       loadHomeData({ isBackground: hasLoadedSameArea });
-    }, [activeArea, loadHomeData]),
+    }, [activeArea, areaLoading, loadHomeData]),
   );
 
   const selectedCategory = useMemo(
@@ -268,6 +302,10 @@ export default function HomeScreen() {
     });
   }, [activeArea, router]);
 
+  const openAccount = useCallback(() => {
+    router.push("/account");
+  }, [router]);
+
   const openLogin = useCallback(() => {
     router.push({
       pathname: "/login",
@@ -278,24 +316,6 @@ export default function HomeScreen() {
     });
   }, [activeArea, router]);
 
-  const handleLogout = useCallback(async () => {
-    if (signingOut) {
-      return;
-    }
-    setSigningOut(true);
-    try {
-      const result = await signOut();
-      if (!result.ok) {
-        Alert.alert(
-          "Could not log out",
-          result.errorMessage || "Please try again.",
-        );
-      }
-    } finally {
-      setSigningOut(false);
-    }
-  }, [signOut, signingOut]);
-
   const sectionTitle = selectedCategory
     ? selectedCategory.name
     : normalizedQuery.length > 0
@@ -303,10 +323,12 @@ export default function HomeScreen() {
       : "Everyday Staples";
 
   const sectionSubtitle = selectedCategory
-    ? `${displayedProducts.length} item${displayedProducts.length === 1 ? "" : "s"} in ${activeArea}`
+    ? `${displayedProducts.length} item${displayedProducts.length === 1 ? "" : "s"} in ${isAllAreas ? "all neighbourhoods" : activeArea}`
     : normalizedQuery.length > 0
-      ? `${displayedProducts.length} match${displayedProducts.length === 1 ? "" : "es"} in ${activeArea}`
-      : `${featuredSummaries.length} featured staples · ${productSummaries.length} products available`;
+      ? `${displayedProducts.length} match${displayedProducts.length === 1 ? "" : "es"} in ${isAllAreas ? "all neighbourhoods" : activeArea}`
+      : isAllAreas
+        ? `${featuredSummaries.length} featured staples · across all neighbourhoods`
+        : `${featuredSummaries.length} featured staples · ${productSummaries.length} products available`;
 
   const renderProductCard = useCallback(
     ({ item: { product, category, summary } }) => {
@@ -602,115 +624,91 @@ export default function HomeScreen() {
       <View style={styles.headerOuter}>
         <View style={styles.headerInner}>
           <View style={styles.brandRow}>
-            <View>
+            <View style={styles.brandBlock}>
               <Text style={styles.logo}>
                 MolTol<Text style={styles.brandDot}>.</Text>
               </Text>
-              <Text style={styles.headerSubtitle}>
-                Neighbourhood grocery prices
-              </Text>
             </View>
 
+            {!authLoading ? (
+              isAuthenticated ? (
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.compactAccountPill,
+                    pressed && styles.pressed,
+                  ]}
+                  onPress={openAccount}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Signed in as ${user?.email || "your account"}. Open Account tab.`}
+                >
+                  <Ionicons
+                    name="person-circle"
+                    size={18}
+                    color={colors.secondary}
+                  />
+                  <Text style={styles.compactAccountText} numberOfLines={1}>
+                    {user?.email || "Account"}
+                  </Text>
+                </Pressable>
+              ) : (
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.compactLoginPill,
+                    pressed && styles.pressed,
+                  ]}
+                  onPress={openLogin}
+                  accessibilityRole="button"
+                  accessibilityLabel="Log in or sign up"
+                >
+                  <Ionicons
+                    name="person-outline"
+                    size={14}
+                    color={colors.white}
+                  />
+                  <Text style={styles.compactLoginText}>Log in</Text>
+                </Pressable>
+              )
+            ) : null}
+          </View>
+
+          <View style={styles.searchRow}>
             <Pressable
               style={({ pressed }) => [
                 styles.locationPill,
+                isAllAreas && styles.locationPillAll,
                 pressed && styles.pressed,
               ]}
               onPress={openChooseArea}
               accessibilityRole="button"
-              accessibilityLabel={`Selected area ${activeArea}. Tap to change area.`}
+              accessibilityLabel={`Selected area scope ${activeArea}. Tap to change area.`}
             >
-              <Ionicons name="location" size={16} color={colors.secondary} />
+              <Ionicons
+                name={isAllAreas ? "globe-outline" : "location"}
+                size={15}
+                color={colors.secondary}
+              />
               <Text style={styles.locationPillText} numberOfLines={1}>
                 {activeArea}
               </Text>
               <Ionicons
                 name="chevron-down"
-                size={16}
+                size={14}
                 color={colors.secondary}
               />
             </Pressable>
+
+            <SearchBar
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              placeholder="Search atta, sugar, milk..."
+              accessibilityLabel="Search grocery products"
+              style={styles.compactSearchBar}
+            />
           </View>
-
-          {!authLoading ? (
-            <View style={styles.accountRow}>
-              <View style={styles.accountIdentity}>
-                <Ionicons
-                  name={
-                    isAuthenticated
-                      ? "checkmark-circle"
-                      : "person-circle-outline"
-                  }
-                  size={17}
-                  color={colors.secondary}
-                />
-                <Text style={styles.accountText} numberOfLines={1}>
-                  {isAuthenticated
-                    ? user?.email || "Signed in"
-                    : isAnonymous
-                      ? "Guest session · Log in to report"
-                      : "Log in to report local prices"}
-                </Text>
-              </View>
-
-              {isAuthenticated ? (
-                <Pressable
-                  style={({ pressed }) => [
-                    styles.authPill,
-                    styles.logoutPill,
-                    signingOut && styles.authPillDisabled,
-                    pressed && styles.pressed,
-                  ]}
-                  onPress={handleLogout}
-                  disabled={signingOut}
-                  accessibilityRole="button"
-                  accessibilityLabel="Log out"
-                >
-                  {signingOut ? (
-                    <ActivityIndicator size="small" color={colors.primary} />
-                  ) : (
-                    <>
-                      <Ionicons
-                        name="log-out-outline"
-                        size={15}
-                        color={colors.primary}
-                      />
-                      <Text style={styles.logoutPillText}>Log out</Text>
-                    </>
-                  )}
-                </Pressable>
-              ) : (
-                <Pressable
-                  style={({ pressed }) => [
-                    styles.authPill,
-                    styles.loginPill,
-                    pressed && styles.pressed,
-                  ]}
-                  onPress={openLogin}
-                  accessibilityRole="button"
-                  accessibilityLabel="Log in to MolTol"
-                >
-                  <Ionicons
-                    name="log-in-outline"
-                    size={15}
-                    color={colors.white}
-                  />
-                  <Text style={styles.loginPillText}>Log in</Text>
-                </Pressable>
-              )}
-            </View>
-          ) : null}
-
-          <SearchBar
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-            placeholder="Search atta, sugar, milk, oil..."
-            accessibilityLabel="Search grocery products"
-          />
         </View>
       </View>
 
-      {loading ? (
+      {loading || areaLoading ? (
         <View style={styles.centeredWrap}>
           <View style={styles.centeredInner}>
             <LoadingState message="Loading prices" />
@@ -772,33 +770,31 @@ const styles = StyleSheet.create({
     width: "100%",
     maxWidth: MaxContentWidth,
     paddingHorizontal: Spacing.three,
-    paddingTop: Spacing.two + 4,
-    paddingBottom: Spacing.two + 4,
-    gap: Spacing.two + 4,
+    paddingTop: Spacing.two + 2,
+    paddingBottom: Spacing.two + 2,
+    gap: 9,
   },
   brandRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    gap: Spacing.two + 4,
+    gap: Spacing.two,
+  },
+  brandBlock: {
+    flexShrink: 0,
   },
   logo: {
-    fontSize: 24,
+    fontSize: 22,
     fontWeight: "800",
     color: colors.primary,
-    letterSpacing: -0.8,
+    letterSpacing: -0.7,
   },
   brandDot: {
     color: colors.accent,
   },
-  headerSubtitle: {
-    fontSize: Typography.caption,
-    color: colors.mutedText,
-    marginTop: Spacing.half,
-  },
-  locationPill: {
-    minHeight: TouchTarget.min,
-    maxWidth: "56%",
+  compactAccountPill: {
+    maxWidth: "62%",
+    minHeight: 36,
     flexDirection: "row",
     alignItems: "center",
     gap: 5,
@@ -806,71 +802,60 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: Radii.pill,
-    paddingVertical: Spacing.two,
-    paddingHorizontal: 13,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
   },
-  locationPillText: {
-    fontSize: Typography.subtitle,
-    fontWeight: "700",
-    color: colors.primary,
+  compactAccountText: {
     flexShrink: 1,
-  },
-  accountRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: Spacing.two,
-    backgroundColor: colors.background,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: Radii.pill,
-    paddingLeft: 12,
-    paddingRight: 4,
-    paddingVertical: 3,
-  },
-  accountIdentity: {
-    flex: 1,
-    minWidth: 0,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  accountText: {
-    flex: 1,
     fontSize: Typography.caption,
     fontWeight: "600",
     color: colors.primary,
   },
-  authPill: {
-    minHeight: 38,
+  compactLoginPill: {
+    minHeight: 36,
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
     gap: 5,
+    backgroundColor: colors.secondary,
     borderRadius: Radii.pill,
     paddingHorizontal: 13,
     paddingVertical: 6,
   },
-  loginPill: {
-    backgroundColor: colors.secondary,
-  },
-  loginPillText: {
+  compactLoginText: {
     fontSize: Typography.caption,
     fontWeight: "700",
     color: colors.white,
   },
-  logoutPill: {
-    backgroundColor: colors.white,
+  searchRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  locationPill: {
+    minHeight: TouchTarget.min + 4,
+    maxWidth: "42%",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    backgroundColor: colors.lightGreen,
     borderWidth: 1,
     borderColor: colors.border,
+    borderRadius: Radii.md,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
   },
-  logoutPillText: {
+  locationPillAll: {
+    borderColor: colors.accent,
+  },
+  locationPillText: {
     fontSize: Typography.caption,
     fontWeight: "700",
     color: colors.primary,
+    flexShrink: 1,
   },
-  authPillDisabled: {
-    opacity: 0.7,
+  compactSearchBar: {
+    flex: 1,
+    minWidth: 0,
   },
   centeredWrap: {
     flex: 1,

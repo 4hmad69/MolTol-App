@@ -27,7 +27,8 @@ import {
   TouchTarget,
   Typography,
 } from '@/constants/theme';
-import { defaultArea, defaultProduct, getSingleParam } from '@/data';
+import { useArea } from '@/contexts/AreaContext';
+import { defaultArea, defaultProduct, getSingleParam, isAllAreasSelection } from '@/data';
 import { fetchItemPriceData, supabase } from '@/lib';
 import { formatCurrency } from '@/utils';
 
@@ -37,9 +38,10 @@ export default function ItemPricesScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { item, area } = useLocalSearchParams();
+  const { selectedArea: contextArea } = useArea();
 
   const itemParam = getSingleParam(item, defaultProduct.name);
-  const areaParam = getSingleParam(area, defaultArea.name);
+  const areaParam = getSingleParam(area, contextArea || defaultArea.name);
 
   const [itemData, setItemData] = useState(null);
   const [shopQuery, setShopQuery] = useState('');
@@ -103,6 +105,7 @@ export default function ItemPricesScreen() {
   );
 
   const product = itemData?.product || null;
+  const isAllAreas = Boolean(itemData?.isAllAreas || isAllAreasSelection(areaParam));
   const currentAreaName = itemData?.area?.name || areaParam;
   const productName = product?.name || itemParam;
   const unitLabel = product ? `1 ${product.comparisonUnit}` : '';
@@ -123,8 +126,10 @@ export default function ItemPricesScreen() {
     if (!normalizedShopQuery) {
       return sortedShops;
     }
-    return sortedShops.filter((shop) =>
-      shop.name.toLowerCase().includes(normalizedShopQuery)
+    return sortedShops.filter(
+      (shop) =>
+        shop.name.toLowerCase().includes(normalizedShopQuery) ||
+        String(shop.areaName || '').toLowerCase().includes(normalizedShopQuery)
     );
   }, [normalizedShopQuery, sortedShops]);
 
@@ -215,12 +220,14 @@ export default function ItemPricesScreen() {
                     </Text>
                     <View style={styles.areaBadge}>
                       <Ionicons
-                        name="location"
+                        name={isAllAreas ? 'globe-outline' : 'location'}
                         size={13}
                         color={colors.secondary}
                       />
                       <Text style={styles.areaBadgeText}>
-                        {currentAreaName}
+                        {isAllAreas
+                          ? 'All Areas · All neighbourhoods'
+                          : currentAreaName}
                       </Text>
                     </View>
                   </View>
@@ -283,7 +290,9 @@ export default function ItemPricesScreen() {
                     <View style={styles.sectionHeaderCopy}>
                       <Text style={styles.sectionTitle}>Compare Shops</Text>
                       <Text style={styles.sectionSubtitle}>
-                        Latest approved prices, cheapest first
+                        {isAllAreas
+                          ? 'Latest approved prices across all neighbourhoods, cheapest first'
+                          : 'Latest approved prices, cheapest first'}
                       </Text>
                     </View>
 
@@ -311,8 +320,16 @@ export default function ItemPricesScreen() {
                     <SearchBar
                       value={shopQuery}
                       onChangeText={setShopQuery}
-                      placeholder="Search shop name..."
-                      accessibilityLabel="Search shops"
+                      placeholder={
+                        isAllAreas
+                          ? 'Search shop or neighbourhood...'
+                          : 'Search shop name...'
+                      }
+                      accessibilityLabel={
+                        isAllAreas
+                          ? 'Search shops or neighbourhoods'
+                          : 'Search shops'
+                      }
                       style={styles.shopSearchBar}
                     />
                   ) : null}
@@ -376,6 +393,21 @@ export default function ItemPricesScreen() {
                                 <Text style={styles.shopName} numberOfLines={2}>
                                   {shop.name}
                                 </Text>
+                                {isAllAreas && shop.areaName ? (
+                                  <View style={styles.shopAreaRow}>
+                                    <Ionicons
+                                      name="location-outline"
+                                      size={12}
+                                      color={colors.secondary}
+                                    />
+                                    <Text
+                                      style={styles.shopAreaText}
+                                      numberOfLines={1}
+                                    >
+                                      {shop.areaName}
+                                    </Text>
+                                  </View>
+                                ) : null}
                                 <Text style={styles.shopReportCount}>
                                   {recentLabel}
                                 </Text>
@@ -737,6 +769,18 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: colors.primary,
     lineHeight: 19,
+  },
+  shopAreaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    marginTop: 2,
+  },
+  shopAreaText: {
+    fontSize: Typography.caption,
+    fontWeight: '600',
+    color: colors.secondary,
+    flexShrink: 1,
   },
   shopReportCount: {
     fontSize: Typography.caption,

@@ -3,6 +3,9 @@ const MIN_PASSWORD_LENGTH = 6;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const ALLOWED_AUTH_REDIRECTS = new Set([
   '/',
+  '/compare',
+  '/report',
+  '/account',
   '/choose-area',
   '/item-prices',
   '/report-price',

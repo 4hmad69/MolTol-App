@@ -26,16 +26,38 @@ import {
   TouchTarget,
   Typography,
 } from '@/constants/theme';
-import { defaultArea, getSingleParam } from '@/data';
+import { useArea } from '@/contexts/AreaContext';
+import {
+  ALL_AREAS_DESCRIPTION,
+  ALL_AREAS_NAME,
+  defaultArea,
+  getSingleParam,
+  isAllAreasSelection,
+} from '@/data';
 import { fetchAreas, supabase } from '@/lib';
 
 const colors = Colors.light;
+const ALLOWED_RETURN_PATHS = new Set(['/report', '/report-price']);
 
 export default function ChooseAreaScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { area } = useLocalSearchParams();
-  const initialArea = getSingleParam(area, defaultArea.name);
+  const { area, returnTo, item } = useLocalSearchParams();
+  const { selectedArea: contextArea, setArea: setContextArea } = useArea();
+
+  const returnToParam = getSingleParam(returnTo);
+  const itemParam = getSingleParam(item);
+  const isForReport = ALLOWED_RETURN_PATHS.has(returnToParam);
+
+  const areaParam = getSingleParam(area);
+  const initialSelectionRaw = areaParam || contextArea || defaultArea.name;
+  const initialArea =
+    isForReport && isAllAreasSelection(initialSelectionRaw)
+      ? defaultArea.name
+      : isAllAreasSelection(initialSelectionRaw)
+        ? ALL_AREAS_NAME
+        : initialSelectionRaw;
+
   const [selectedArea, setSelectedArea] = useState(initialArea);
   const [searchQuery, setSearchQuery] = useState('');
   const [areas, setAreas] = useState([]);
@@ -67,11 +89,14 @@ export default function ChooseAreaScreen() {
         const loadedAreas = result.data;
         setAreas(loadedAreas);
         if (loadedAreas.length > 0) {
-          setSelectedArea((current) =>
-            loadedAreas.some((item) => item.name === current)
+          setSelectedArea((current) => {
+            if (!isForReport && isAllAreasSelection(current)) {
+              return ALL_AREAS_NAME;
+            }
+            return loadedAreas.some((areaItem) => areaItem.name === current)
               ? current
-              : loadedAreas[0].name
-          );
+              : loadedAreas[0].name;
+          });
         }
       }
     } catch {
@@ -85,13 +110,19 @@ export default function ChooseAreaScreen() {
         setLoading(false);
       }
     }
-  }, []);
+  }, [isForReport]);
 
   useEffect(() => {
     loadAreas();
   }, [loadAreas]);
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
+
+  const showAllAreasOption =
+    !isForReport &&
+    (!normalizedQuery ||
+      ALL_AREAS_NAME.toLowerCase().includes(normalizedQuery) ||
+      ALL_AREAS_DESCRIPTION.toLowerCase().includes(normalizedQuery));
 
   const filteredAreas = useMemo(() => {
     if (!normalizedQuery) {
@@ -102,7 +133,26 @@ export default function ChooseAreaScreen() {
     );
   }, [areas, normalizedQuery]);
 
+  const isAllAreasSelected = !isForReport && isAllAreasSelection(selectedArea);
+
   const confirmArea = () => {
+    if (isForReport) {
+      if (isAllAreasSelection(selectedArea)) {
+        return;
+      }
+      setContextArea(selectedArea);
+      const params = { area: selectedArea };
+      if (itemParam) {
+        params.item = itemParam;
+      }
+      router.replace({
+        pathname: returnToParam,
+        params,
+      });
+      return;
+    }
+
+    setContextArea(selectedArea);
     router.replace({
       pathname: '/',
       params: { area: selectedArea },
@@ -138,7 +188,9 @@ export default function ChooseAreaScreen() {
                 <View style={styles.headerTextWrap}>
                   <Text style={styles.headerTitle}>Choose Area</Text>
                   <Text style={styles.headerSubtitle}>
-                    Prices vary by neighbourhood
+                    {isForReport
+                      ? 'Select a real neighbourhood for your report'
+                      : 'Browse one neighbourhood or All Areas'}
                   </Text>
                 </View>
 
@@ -180,10 +232,88 @@ export default function ChooseAreaScreen() {
               />
             ) : (
               <View style={styles.listWrapper}>
+                {showAllAreasOption ? (
+                  <Pressable
+                    style={({ pressed }) => [
+                      styles.allAreasCard,
+                      Shadows?.card,
+                      isAllAreasSelected && styles.allAreasCardSelected,
+                      pressed && styles.pressed,
+                    ]}
+                    onPress={() => setSelectedArea(ALL_AREAS_NAME)}
+                    accessibilityRole="radio"
+                    accessibilityState={{ checked: isAllAreasSelected }}
+                    accessibilityLabel={`${ALL_AREAS_NAME}. ${ALL_AREAS_DESCRIPTION}`}
+                  >
+                    <View
+                      style={[
+                        styles.allAreasIconBox,
+                        isAllAreasSelected && styles.allAreasIconBoxSelected,
+                      ]}
+                    >
+                      <Ionicons
+                        name="globe-outline"
+                        size={21}
+                        color={
+                          isAllAreasSelected ? colors.white : colors.primary
+                        }
+                      />
+                    </View>
+
+                    <View style={styles.areaCopy}>
+                      <View style={styles.allAreasTitleRow}>
+                        <Text
+                          style={[
+                            styles.allAreasTitle,
+                            isAllAreasSelected && styles.areaNameSelected,
+                          ]}
+                        >
+                          {ALL_AREAS_NAME}
+                        </Text>
+                        <View style={styles.scopeTag}>
+                          <Text style={styles.scopeTagText}>Browse all</Text>
+                        </View>
+                      </View>
+                      <Text style={styles.allAreasDesc}>
+                        {ALL_AREAS_DESCRIPTION}
+                      </Text>
+                    </View>
+
+                    <View
+                      style={[
+                        styles.radioCircle,
+                        isAllAreasSelected && styles.radioCircleSelected,
+                      ]}
+                    >
+                      {isAllAreasSelected ? (
+                        <Ionicons
+                          name="checkmark"
+                          size={14}
+                          color={colors.white}
+                        />
+                      ) : null}
+                    </View>
+                  </Pressable>
+                ) : null}
+
+                {isForReport ? (
+                  <View style={styles.reportNotice}>
+                    <Ionicons
+                      name="information-circle-outline"
+                      size={17}
+                      color={colors.secondary}
+                    />
+                    <Text style={styles.reportNoticeText}>
+                      Price reports and shops must belong to a specific
+                      neighbourhood.
+                    </Text>
+                  </View>
+                ) : null}
+
                 <View style={styles.metaRow}>
                   <Text style={styles.metaLabel}>
                     {normalizedQuery
-                      ? `${filteredAreas.length} matching area${filteredAreas.length === 1 ? '' : 's'}`
+                      ? `${filteredAreas.length} matching neighbourhood${filteredAreas.length === 1 ? '' : 's'}`
                       : `${areas.length} neighbourhoods`}
                   </Text>
 
@@ -279,7 +409,7 @@ export default function ChooseAreaScreen() {
                       );
                     })}
                   </View>
-                ) : (
+                ) : !showAllAreasOption ? (
                   <EmptyState
                     icon="search-outline"
                     title="No neighbourhoods found"
@@ -287,7 +417,7 @@ export default function ChooseAreaScreen() {
                     actionLabel="Clear search"
                     onAction={() => setSearchQuery('')}
                   />
-                )}
+                ) : null}
               </View>
             )}
           </ScrollView>
@@ -400,7 +530,82 @@ const styles = StyleSheet.create({
   listWrapper: {
     width: '100%',
     maxWidth: MaxContentWidth,
-    gap: Spacing.two + 4,
+    gap: 12,
+  },
+  allAreasCard: {
+    width: '100%',
+    minHeight: 74,
+    paddingHorizontal: 14,
+    paddingVertical: 13,
+    backgroundColor: colors.white,
+    borderWidth: 1.5,
+    borderColor: colors.accent,
+    borderRadius: Radii.lg,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  allAreasCardSelected: {
+    borderColor: colors.primary,
+    backgroundColor: colors.lightGreen,
+  },
+  allAreasIconBox: {
+    width: 42,
+    height: 42,
+    borderRadius: 13,
+    backgroundColor: colors.lightGreen,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  allAreasIconBoxSelected: {
+    backgroundColor: colors.primary,
+  },
+  allAreasTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  allAreasTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: colors.primary,
+  },
+  scopeTag: {
+    backgroundColor: colors.lightGreen,
+    borderRadius: Radii.pill,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
+  scopeTagText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: colors.secondary,
+    textTransform: 'uppercase',
+    letterSpacing: 0.3,
+  },
+  allAreasDesc: {
+    fontSize: Typography.caption,
+    color: colors.mutedText,
+    marginTop: 2,
+    lineHeight: 17,
+  },
+  reportNotice: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: colors.lightGreen,
+    borderWidth: 1,
+    borderColor: colors.accent,
+    borderRadius: Radii.sm,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  reportNoticeText: {
+    flex: 1,
+    fontSize: Typography.caption,
+    fontWeight: '600',
+    color: colors.primary,
+    lineHeight: 17,
   },
   metaRow: {
     flexDirection: 'row',
