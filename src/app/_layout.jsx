@@ -13,6 +13,8 @@ export default function RootLayout() {
       <Stack screenOptions={{ headerShown: false }}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="choose-area" />
+        <Stack.Screen name="item-prices" />
+        <Stack.Screen name="report-price" />
       </Stack>
     </ThemeProvider>
   );

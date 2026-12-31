@@ -3,10 +3,15 @@ import assert from 'node:assert/strict';
 import { buildDemoReports, getAreaByName, getProductByName } from '../src/data/index.js';
 import {
   fetchAreaReports,
+  fetchAreas,
   fetchHomePriceData,
   fetchItemPriceData,
   mapDbReportToCalculationReport,
 } from '../src/lib/priceQueries.js';
+import {
+  fetchShopsForArea,
+  submitPriceReport,
+} from '../src/lib/priceReports.js';
 import {
   calculateMedian,
   calculateUsualPrice,
@@ -720,6 +725,214 @@ assert.equal(indItemJt.summary.aboveUsualPriceCount, 1);
 assert.equal(indItemShakkar.summary.hasEnoughReports, false);
 assert.equal(indItemShakkar.summary.aboveUsualPriceCount, 0);
 assert.equal(indItemMt.summary.aboveUsualPriceCount, 0);
+
+// Commit 12: connected end-to-end Home -> Choose Area -> Home -> Item Prices
+// -> Report Price -> Send -> Home refresh workflow (stateful mock DB).
+const wfDb = {
+  categories: [...mockCategories],
+  areas: [...mockAreas],
+  products: [...mockProducts],
+  shops: [
+    { id: 'wf-s1', area_id: 'a-jt', name: 'Al Madina Store', name_normalized: 'al madina store', created_by: null },
+  ],
+  reports: [
+    { id: 'wf-r1', product_id: 'p-sugar', area_id: 'a-jt', shop_id: 'wf-s1', submitted_by: 'u-initial', quantity: 500, quantity_unit: 'g', original_price: 88, normalized_price: 176, comparison_unit: 'kg', is_approved: true, created_at: daysAgo(1) },
+  ],
+};
+let wfSignInCount = 0;
+let wfFailNextInsert = false;
+
+const workflowClient = {
+  auth: {
+    getSession: async () => ({
+      data: {
+        session: {
+          user: { id: 'wf-anon-user', is_anonymous: true },
+          expires_at: Math.floor(Date.now() / 1000) + 3600,
+        },
+      },
+      error: null,
+    }),
+    signInAnonymously: async () => {
+      wfSignInCount += 1;
+      return { data: null, error: new Error('Should reuse session') };
+    },
+  },
+  from: (table) => {
+    const filters = [];
+    const apply = (rows) =>
+      rows.filter((row) =>
+        filters.every(([type, field, value]) => {
+          if (type === 'eq') return row[field] === value;
+          if (type === 'in') return value.includes(row[field]);
+          return true;
+        })
+      );
+    const getRows = () => {
+      if (table === 'categories') return apply(wfDb.categories);
+      if (table === 'areas') return apply(wfDb.areas);
+      if (table === 'products') return apply(wfDb.products);
+      if (table === 'shops') return apply(wfDb.shops);
+      if (table === 'price_reports') {
+        return apply(wfDb.reports).map((r) => {
+          const shop = wfDb.shops.find((s) => s.id === r.shop_id);
+          return { ...r, shops: shop ? { id: shop.id, area_id: shop.area_id, name: shop.name } : null };
+        });
+      }
+      return [];
+    };
+    const chain = {
+      select: () => chain,
+      eq: (field, value) => {
+        filters.push(['eq', field, value]);
+        return chain;
+      },
+      in: (field, value) => {
+        filters.push(['in', field, value]);
+        return chain;
+      },
+      order: async () => ({ data: getRows(), error: null }),
+      maybeSingle: async () => ({ data: getRows()[0] || null, error: null }),
+      insert: (payload) => ({
+        select: () => ({
+          single: async () => {
+            if (table === 'shops') {
+              const normalized = payload.name.trim().toLowerCase();
+              const dup = wfDb.shops.find(
+                (s) => s.area_id === payload.area_id && s.name_normalized === normalized
+              );
+              if (dup) {
+                return { data: null, error: { code: '23505', message: 'duplicate shop' } };
+              }
+              const created = {
+                id: `wf-s-${wfDb.shops.length + 1}`,
+                area_id: payload.area_id,
+                name: payload.name,
+                name_normalized: normalized,
+                created_by: payload.created_by,
+              };
+              wfDb.shops.push(created);
+              return { data: created, error: null };
+            }
+            if (table === 'price_reports') {
+              if (wfFailNextInsert) {
+                wfFailNextInsert = false;
+                return { data: null, error: new Error('Network request failed') };
+              }
+              const created = {
+                id: `wf-r-${wfDb.reports.length + 1}`,
+                ...payload,
+                is_approved: true,
+                created_at: daysAgo(0),
+              };
+              wfDb.reports.push(created);
+              return { data: created, error: null };
+            }
+            return { data: null, error: new Error('Unsupported table') };
+          },
+        }),
+      }),
+    };
+    return chain;
+  },
+};
+
+const wfAreas = await fetchAreas(workflowClient);
+assert.equal(wfAreas.error, null);
+assert.equal(wfAreas.data.length, 2);
+
+const wfHomeBefore = await fetchHomePriceData(workflowClient, {
+  areaName: 'Johar Town',
+  featuredProductNames: ['White Sugar (Cheeni)'],
+  now: fixedNow,
+});
+assert.equal(wfHomeBefore.ok, true);
+assert.equal(wfHomeBefore.featuredSummaries[0].summary.validReportCount, 1);
+assert.equal(wfHomeBefore.featuredSummaries[0].summary.hasEnoughReports, false);
+
+const wfItemBefore = await fetchItemPriceData(workflowClient, {
+  areaName: 'Johar Town',
+  productIdentifier: 'White Sugar (Cheeni)',
+  now: fixedNow,
+});
+assert.equal(wfItemBefore.summary.shops.length, 1);
+
+const wfShopsBefore = await fetchShopsForArea(workflowClient, 'Johar Town');
+assert.equal(wfShopsBefore.shops.length, 1);
+
+const sugarCatalogProduct = getProductByName('White Sugar (Cheeni)');
+
+wfFailNextInsert = true;
+const wfFailedSubmit = await submitPriceReport(workflowClient, {
+  areaName: 'Johar Town',
+  product: sugarCatalogProduct,
+  selectedShop: 'Other Shop',
+  newShopName: 'Madni Grocery',
+  quantity: '2 kg',
+  price: '340',
+});
+assert.equal(wfFailedSubmit.ok, false);
+assert.equal(wfFailedSubmit.title, 'Report not sent');
+assert.equal(wfDb.reports.length, 1);
+
+// Retry with same shop name reuses the shop created cleanly without duplicates.
+const wfSecondSubmit = await submitPriceReport(workflowClient, {
+  areaName: 'Johar Town',
+  product: sugarCatalogProduct,
+  selectedShop: 'Other Shop',
+  newShopName: 'Madni Grocery',
+  quantity: '2 kg',
+  price: '340',
+});
+assert.equal(wfSecondSubmit.ok, true);
+assert.equal(wfSecondSubmit.shopCreated, false);
+assert.equal(wfSecondSubmit.area.name, 'Johar Town');
+assert.equal(wfSecondSubmit.product.name, 'White Sugar (Cheeni)');
+assert.equal(wfSecondSubmit.normalized.normalizedPrice, 170);
+
+const wfThirdSubmit = await submitPriceReport(workflowClient, {
+  areaName: 'Johar Town',
+  product: sugarCatalogProduct,
+  selectedShop: 'Other Shop',
+  newShopName: 'Green Mart',
+  quantity: '1 kg',
+  price: '174',
+});
+assert.equal(wfThirdSubmit.ok, true);
+assert.equal(wfThirdSubmit.shopCreated, true);
+assert.equal(wfSignInCount, 0);
+
+const [wfHomeAfter, wfItemAfter, wfMtAfter] = await Promise.all([
+  fetchHomePriceData(workflowClient, {
+    areaName: 'Johar Town',
+    featuredProductNames: ['White Sugar (Cheeni)'],
+    now: fixedNow,
+  }),
+  fetchItemPriceData(workflowClient, {
+    areaName: 'Johar Town',
+    productIdentifier: 'White Sugar (Cheeni)',
+    now: fixedNow,
+  }),
+  fetchItemPriceData(workflowClient, {
+    areaName: 'Model Town',
+    productIdentifier: 'White Sugar (Cheeni)',
+    now: fixedNow,
+  }),
+]);
+assert.equal(wfHomeAfter.featuredSummaries[0].summary.validReportCount, 3);
+assert.equal(wfHomeAfter.featuredSummaries[0].summary.hasEnoughReports, true);
+assert.equal(wfHomeAfter.featuredSummaries[0].summary.usualPrice, 174);
+assert.equal(wfItemAfter.summary.usualPrice, 174);
+assert.deepEqual(
+  wfItemAfter.summary.shops.map((s) => ({ name: s.name, price: s.price })),
+  [
+    { name: 'Madni Grocery', price: 170 },
+    { name: 'Green Mart', price: 174 },
+    { name: 'Al Madina Store', price: 176 },
+  ]
+);
+assert.equal(wfMtAfter.summary.validReportCount, 0);
+assert.deepEqual(wfMtAfter.summary.shops, []);
 
 console.log('ALL_CALCULATION_CHECKS_PASSED');
 console.log('Johar Town Atta:', {

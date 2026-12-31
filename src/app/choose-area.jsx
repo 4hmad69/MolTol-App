@@ -27,6 +27,12 @@ export default function ChooseAreaScreen() {
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState(null);
 
+  useEffect(() => {
+    if (initialArea) {
+      setSelectedArea(initialArea);
+    }
+  }, [initialArea]);
+
   const loadAreas = useCallback(async () => {
     setLoading(true);
     setErrorMessage(null);
@@ -35,7 +41,15 @@ export default function ChooseAreaScreen() {
       setAreas([]);
       setErrorMessage(result.errorMessage);
     } else {
-      setAreas(result.data);
+      const loadedAreas = result.data;
+      setAreas(loadedAreas);
+      if (loadedAreas.length > 0) {
+        setSelectedArea((current) =>
+          loadedAreas.some((item) => item.name === current)
+            ? current
+            : loadedAreas[0].name
+        );
+      }
     }
     setLoading(false);
   }, []);
@@ -101,6 +115,17 @@ export default function ChooseAreaScreen() {
               <Pressable style={styles.retryButton} onPress={loadAreas}>
                 <Text style={styles.retryButtonText}>Try again</Text>
               </Pressable>
+            </View>
+          ) : areas.length === 0 ? (
+            <View style={styles.errorCard}>
+              <Ionicons
+                name="location-outline"
+                size={28}
+                color={colors.textSecondary}
+              />
+              <Text style={styles.emptyAreasText}>
+                No areas available right now.
+              </Text>
             </View>
           ) : (
             <View style={styles.areaList}>
@@ -329,6 +354,12 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '600',
     color: colors.dangerText,
+    textAlign: 'center',
+  },
+  emptyAreasText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: colors.textSecondary,
     textAlign: 'center',
   },
   retryButton: {

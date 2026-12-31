@@ -55,11 +55,21 @@ export default function ReportPriceScreen() {
   const [submitError, setSubmitError] = useState(null);
 
   const isSubmittingRef = useRef(false);
+  const hasSubmittedRef = useRef(false);
+  const latestShopsRequestIdRef = useRef(0);
 
   const loadShops = useCallback(async () => {
+    const requestId = latestShopsRequestIdRef.current + 1;
+    latestShopsRequestIdRef.current = requestId;
+
     setShopsLoading(true);
     setShopsError(null);
     const result = await fetchShopsForArea(supabase, initialArea);
+
+    if (latestShopsRequestIdRef.current !== requestId) {
+      return;
+    }
+
     if (result.error) {
       setAreaShops([]);
       setShopsError(result.errorMessage);
@@ -113,7 +123,7 @@ export default function ReportPriceScreen() {
   };
 
   const handleSubmit = async () => {
-    if (isSubmittingRef.current || submitting) {
+    if (isSubmittingRef.current || hasSubmittedRef.current || submitting) {
       return;
     }
 
@@ -138,6 +148,8 @@ export default function ReportPriceScreen() {
         Alert.alert(result.title, result.error);
         return;
       }
+
+      hasSubmittedRef.current = true;
 
       if (result.shopCreated) {
         setAreaShops((prev) =>
@@ -164,7 +176,9 @@ export default function ReportPriceScreen() {
       );
     } finally {
       isSubmittingRef.current = false;
-      setSubmitting(false);
+      if (!hasSubmittedRef.current) {
+        setSubmitting(false);
+      }
     }
   };
 
@@ -276,6 +290,10 @@ export default function ReportPriceScreen() {
                   <Text style={styles.retryLinkText}>Try again</Text>
                 </Pressable>
               </View>
+            ) : areaShops.length === 0 ? (
+              <Text style={styles.emptyShopsHint}>
+                No shops listed yet for this area. Select Other Shop to add one.
+              </Text>
             ) : null}
 
             <View style={styles.itemsContainer}>
@@ -610,6 +628,12 @@ const styles = StyleSheet.create({
   inlineStatusText: {
     fontSize: 12,
     color: colors.textSecondary,
+  },
+  emptyShopsHint: {
+    fontSize: 12,
+    color: colors.textSecondary,
+    marginBottom: 10,
+    lineHeight: 17,
   },
   shopErrorBox: {
     backgroundColor: colors.dangerBg,
