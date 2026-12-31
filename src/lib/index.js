@@ -1,8 +1,19 @@
 export {
   ensureAnonymousSession,
+  getActiveAuthenticatedSession,
   getCurrentAnonymousUserId,
   getFriendlyAuthErrorMessage,
+  getSafeAuthRedirect,
+  isAnonymousUser,
+  isPermanentUser,
   isSessionExpired,
+  signInWithEmail,
+  signOutUser,
+  signUpWithEmail,
+  validateEmail,
+  validateLoginInput,
+  validatePassword,
+  validateSignupInput,
 } from './auth.js';
 export {
   LOAD_PRICES_ERROR_MESSAGE,

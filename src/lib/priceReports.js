@@ -1,6 +1,6 @@
 import { slugify } from '../data/models.js';
 import { validatePriceReportInput } from '../utils/priceNormalization.js';
-import { ensureAnonymousSession } from './auth.js';
+import { getActiveAuthenticatedSession } from './auth.js';
 
 const SHOP_NAME_MIN_LENGTH = 2;
 const SHOP_NAME_MAX_LENGTH = 120;
@@ -317,14 +317,28 @@ export async function submitPriceReport(
   }
 
   try {
-    const authResult = await ensureAnonymousSession(client);
-    if (authResult.error || !authResult.userId) {
+    const authResult = await getActiveAuthenticatedSession(client);
+    if (!authResult.isAuthenticated || !authResult.userId) {
+      const isAuthFailure =
+        authResult.isAnonymous ||
+        authResult.expired ||
+        (!authResult.session &&
+          authResult.error?.message === 'Authentication required.');
       return {
         ok: false,
-        title: 'Report not sent',
+        title: isAuthFailure
+          ? authResult.expired
+            ? 'Session expired'
+            : 'Login required'
+          : 'Report not sent',
         error:
           authResult.errorMessage ||
-          'Could not verify your anonymous session. Please try again.',
+          (isAuthFailure
+            ? 'Please log in with your email account to submit a price report.'
+            : 'Could not save your price report. Please try again.'),
+        requiresAuth: isAuthFailure,
+        isAnonymous: Boolean(authResult.isAnonymous),
+        expired: Boolean(authResult.expired),
         rawError: authResult.error,
       };
     }
@@ -404,7 +418,7 @@ export async function submitPriceReport(
       shop: shopResult.data,
       shopCreated: shopResult.created,
       userId,
-      reusedSession: authResult.reused,
+      reusedSession: true,
       normalized,
     };
   } catch (error) {

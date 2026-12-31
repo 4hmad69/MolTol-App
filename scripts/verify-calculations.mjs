@@ -784,7 +784,7 @@ const workflowClient = {
     getSession: async () => ({
       data: {
         session: {
-          user: { id: 'wf-anon-user', is_anonymous: true },
+          user: { id: 'wf-registered-user', email: 'wf-user@example.com', is_anonymous: false },
           expires_at: Math.floor(Date.now() / 1000) + 3600,
         },
       },

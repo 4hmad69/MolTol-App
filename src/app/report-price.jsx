@@ -19,6 +19,7 @@ import {
 } from "react-native-safe-area-context";
 
 import SearchBar from "@/components/SearchBar";
+import { LoadingState } from "@/components/StateCard";
 import {
   Colors,
   MaxContentWidth,
@@ -28,6 +29,7 @@ import {
   TouchTarget,
   Typography,
 } from "@/constants/theme";
+import { useAuth } from "@/contexts/AuthContext";
 import {
   categories,
   defaultArea,
@@ -65,9 +67,16 @@ export default function ReportPriceScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { item, area } = useLocalSearchParams();
+  const {
+    isAuthenticated,
+    isAnonymous,
+    loading: authLoading,
+    user,
+  } = useAuth();
 
+  const itemParam = getSingleParam(item);
   const initialArea = getSingleParam(area, defaultArea.name);
-  const initialProduct = findProduct(getSingleParam(item));
+  const initialProduct = findProduct(itemParam);
 
   const [areaShops, setAreaShops] = useState([]);
   const [shopsLoading, setShopsLoading] = useState(true);
@@ -90,6 +99,7 @@ export default function ReportPriceScreen() {
   const [price, setPrice] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState(null);
+  const [requiresReauth, setRequiresReauth] = useState(false);
   const [fieldErrors, setFieldErrors] = useState({});
   const [focusedInput, setFocusedInput] = useState(null);
 
@@ -157,8 +167,10 @@ export default function ReportPriceScreen() {
   }, [initialArea]);
 
   useEffect(() => {
-    loadShops();
-  }, [loadShops]);
+    if (isAuthenticated) {
+      loadShops();
+    }
+  }, [isAuthenticated, loadShops]);
 
   const normalizedProductQuery = productQuery.trim().toLowerCase();
   const displayedProducts = useMemo(() => {
@@ -212,6 +224,9 @@ export default function ReportPriceScreen() {
     if (submitError) {
       setSubmitError(null);
     }
+    if (requiresReauth) {
+      setRequiresReauth(false);
+    }
   };
 
   const handleSelectCategory = (categoryId) => {
@@ -239,14 +254,44 @@ export default function ReportPriceScreen() {
     clearSubmitError();
   };
 
+  const buildAuthParams = useCallback(() => {
+    const params = {
+      redirect: "/report-price",
+      area: initialArea,
+    };
+    const itemValue = selectedItem || itemParam;
+    if (itemValue) {
+      params.item = itemValue;
+    }
+    return params;
+  }, [initialArea, itemParam, selectedItem]);
+
+  const openLogin = useCallback(() => {
+    router.push({ pathname: "/login", params: buildAuthParams() });
+  }, [buildAuthParams, router]);
+
+  const openSignup = useCallback(() => {
+    router.push({ pathname: "/signup", params: buildAuthParams() });
+  }, [buildAuthParams, router]);
+
   const handleSubmit = async () => {
     if (isSubmittingRef.current || hasSubmittedRef.current || submitting) {
+      return;
+    }
+
+    if (!isAuthenticated) {
+      const message = isAnonymous
+        ? "Guest sessions cannot submit price reports. Please log in or create an account."
+        : "Please log in with your email account to submit a price report.";
+      setSubmitError(message);
+      openLogin();
       return;
     }
 
     isSubmittingRef.current = true;
     setSubmitting(true);
     setSubmitError(null);
+    setRequiresReauth(false);
 
     try {
       const result = await submitPriceReport(supabase, {
@@ -259,6 +304,15 @@ export default function ReportPriceScreen() {
       });
 
       if (!result.ok) {
+        if (result.requiresAuth) {
+          setSubmitError(result.error);
+          setRequiresReauth(true);
+          Alert.alert(result.title, result.error, [
+            { text: "Cancel", style: "cancel" },
+            { text: "Log in", onPress: openLogin },
+          ]);
+          return;
+        }
         if (result.field) {
           setFieldErrors({ [result.field]: result.error });
           scrollToField(result.field);
@@ -319,6 +373,142 @@ export default function ReportPriceScreen() {
         <Text style={styles.fieldErrorText}>{message}</Text>
       </View>
     ) : null;
+
+  if (authLoading) {
+    return (
+      <SafeAreaView style={styles.safeArea} edges={["top"]}>
+        <View style={styles.headerOuter}>
+          <View style={styles.headerInner}>
+            <Pressable
+              style={({ pressed }) => [
+                styles.backButton,
+                pressed && styles.pressed,
+              ]}
+              onPress={() => router.back()}
+              accessibilityRole="button"
+              accessibilityLabel="Go back"
+            >
+              <Ionicons name="arrow-back" size={21} color={colors.primary} />
+            </Pressable>
+
+            <View style={styles.headerCopy}>
+              <Text style={styles.headerTitle}>Report a Price</Text>
+              <Text style={styles.headerSubtitle}>
+                Help neighbours compare real local rates
+              </Text>
+            </View>
+
+            <View style={styles.headerSpacer} />
+          </View>
+        </View>
+
+        <View style={styles.authGateWrap}>
+          <LoadingState message="Checking your account" />
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  if (!isAuthenticated) {
+    return (
+      <SafeAreaView style={styles.safeArea} edges={["top"]}>
+        <View style={styles.headerOuter}>
+          <View style={styles.headerInner}>
+            <Pressable
+              style={({ pressed }) => [
+                styles.backButton,
+                pressed && styles.pressed,
+              ]}
+              onPress={() => router.back()}
+              accessibilityRole="button"
+              accessibilityLabel="Go back"
+            >
+              <Ionicons name="arrow-back" size={21} color={colors.primary} />
+            </Pressable>
+
+            <View style={styles.headerCopy}>
+              <Text style={styles.headerTitle}>Report a Price</Text>
+              <Text style={styles.headerSubtitle}>
+                Account required to submit prices
+              </Text>
+            </View>
+
+            <View style={styles.headerSpacer} />
+          </View>
+        </View>
+
+        <ScrollView
+          contentContainerStyle={[
+            styles.authGateScroll,
+            { paddingBottom: Math.max(insets.bottom + 24, Spacing.five) },
+          ]}
+          showsVerticalScrollIndicator={false}
+        >
+          <View style={[styles.authGateCard, Shadows?.card]}>
+            <View style={styles.authGateIconBox}>
+              <Ionicons
+                name="lock-closed-outline"
+                size={28}
+                color={colors.secondary}
+              />
+            </View>
+
+            <Text style={styles.authGateTitle}>
+              Log in to submit a price report
+            </Text>
+
+            <Text style={styles.authGateText}>
+              {isAnonymous
+                ? "Your current guest session cannot submit price reports. Log in with your email account or create a new account to contribute."
+                : "Anyone can browse MolTol prices freely. To help keep local prices reliable, please log in or create an account before reporting a price."}
+            </Text>
+
+            <View style={styles.authGateContext}>
+              <Ionicons
+                name="location-outline"
+                size={16}
+                color={colors.secondary}
+              />
+              <Text style={styles.authGateContextText} numberOfLines={2}>
+                Area: {initialArea}
+                {selectedProduct ? ` · Item: ${selectedProduct.name}` : ""}
+              </Text>
+            </View>
+
+            <Pressable
+              style={({ pressed }) => [
+                styles.authPrimaryButton,
+                pressed && styles.pressed,
+              ]}
+              onPress={openLogin}
+              accessibilityRole="button"
+            >
+              <Ionicons name="log-in-outline" size={19} color={colors.white} />
+              <Text style={styles.authPrimaryButtonText}>Log in</Text>
+            </Pressable>
+
+            <Pressable
+              style={({ pressed }) => [
+                styles.authSecondaryButton,
+                pressed && styles.pressed,
+              ]}
+              onPress={openSignup}
+              accessibilityRole="button"
+            >
+              <Ionicons
+                name="person-add-outline"
+                size={18}
+                color={colors.primary}
+              />
+              <Text style={styles.authSecondaryButtonText}>
+                Create an account
+              </Text>
+            </Pressable>
+          </View>
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
 
   return (
     <SafeAreaView style={styles.safeArea} edges={["top"]}>
@@ -854,8 +1044,22 @@ export default function ReportPriceScreen() {
                   color={colors.dangerText}
                 />
                 <View style={styles.errorBannerCopy}>
-                  <Text style={styles.errorBannerTitle}>Report not sent</Text>
+                  <Text style={styles.errorBannerTitle}>
+                    {requiresReauth ? "Login required" : "Report not sent"}
+                  </Text>
                   <Text style={styles.errorBannerBody}>{submitError}</Text>
+                  {requiresReauth ? (
+                    <Pressable
+                      onPress={openLogin}
+                      style={({ pressed }) => [
+                        styles.reauthButton,
+                        pressed && styles.pressed,
+                      ]}
+                      accessibilityRole="button"
+                    >
+                      <Text style={styles.reauthButtonText}>Log in</Text>
+                    </Pressable>
+                  ) : null}
                 </View>
               </View>
             ) : null}
@@ -886,7 +1090,7 @@ export default function ReportPriceScreen() {
             </Pressable>
 
             <Text style={styles.footerNote}>
-              Your report is submitted anonymously and helps shoppers in{" "}
+              Submitting as {user?.email || "your MolTol account"} for{" "}
               {initialArea}.
             </Text>
           </View>
@@ -1341,6 +1545,21 @@ const styles = StyleSheet.create({
     marginTop: 2,
     lineHeight: 17,
   },
+  reauthButton: {
+    alignSelf: "flex-start",
+    minHeight: 36,
+    justifyContent: "center",
+    backgroundColor: colors.secondary,
+    borderRadius: Radii.sm,
+    paddingHorizontal: 14,
+    paddingVertical: 6,
+    marginTop: 8,
+  },
+  reauthButtonText: {
+    fontSize: Typography.caption,
+    fontWeight: "700",
+    color: colors.white,
+  },
   submitButton: {
     minHeight: 52,
     backgroundColor: colors.primary,
@@ -1365,6 +1584,101 @@ const styles = StyleSheet.create({
     fontSize: Typography.caption,
     lineHeight: 18,
     marginTop: 2,
+  },
+  authGateWrap: {
+    flex: 1,
+    justifyContent: "center",
+    paddingHorizontal: Spacing.three,
+  },
+  authGateScroll: {
+    flexGrow: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: Spacing.three,
+    paddingTop: Spacing.four,
+  },
+  authGateCard: {
+    width: "100%",
+    maxWidth: 500,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: Radii.lg,
+    padding: Spacing.four,
+    alignItems: "center",
+    gap: Spacing.two + 4,
+  },
+  authGateIconBox: {
+    width: 60,
+    height: 60,
+    borderRadius: 18,
+    backgroundColor: colors.lightGreen,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 2,
+  },
+  authGateTitle: {
+    fontSize: 20,
+    fontWeight: "800",
+    color: colors.primary,
+    textAlign: "center",
+  },
+  authGateText: {
+    fontSize: Typography.body,
+    color: colors.mutedText,
+    textAlign: "center",
+    lineHeight: 20,
+  },
+  authGateContext: {
+    width: "100%",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    backgroundColor: colors.lightGreen,
+    borderRadius: Radii.sm,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+  },
+  authGateContextText: {
+    flexShrink: 1,
+    fontSize: Typography.caption,
+    fontWeight: "700",
+    color: colors.primary,
+    textAlign: "center",
+  },
+  authPrimaryButton: {
+    width: "100%",
+    minHeight: 50,
+    backgroundColor: colors.secondary,
+    borderRadius: Radii.sm,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    marginTop: 4,
+  },
+  authPrimaryButtonText: {
+    color: colors.white,
+    fontSize: Typography.body + 1,
+    fontWeight: "700",
+  },
+  authSecondaryButton: {
+    width: "100%",
+    minHeight: TouchTarget.min,
+    backgroundColor: colors.lightGreen,
+    borderWidth: 1,
+    borderColor: colors.accent,
+    borderRadius: Radii.sm,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+  },
+  authSecondaryButtonText: {
+    color: colors.primary,
+    fontSize: Typography.body,
+    fontWeight: "700",
   },
   pressed: {
     opacity: 0.86,

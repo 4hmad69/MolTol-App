@@ -2,6 +2,8 @@ import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  ActivityIndicator,
+  Alert,
   FlatList,
   Pressable,
   RefreshControl,
@@ -26,6 +28,7 @@ import {
   TouchTarget,
   Typography,
 } from "@/constants/theme";
+import { useAuth } from "@/contexts/AuthContext";
 import { defaultArea, featuredProductNames, getSingleParam } from "@/data";
 import { fetchHomePriceData, supabase } from "@/lib";
 import { formatCurrency } from "@/utils";
@@ -73,8 +76,16 @@ function sortCategoriesByUsefulness(list) {
 export default function HomeScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const {
+    user,
+    isAuthenticated,
+    isAnonymous,
+    loading: authLoading,
+    signOut,
+  } = useAuth();
   const { area } = useLocalSearchParams();
   const areaParam = getSingleParam(area);
+  const [signingOut, setSigningOut] = useState(false);
   const [selectedArea, setSelectedArea] = useState(
     areaParam || defaultArea.name,
   );
@@ -256,6 +267,34 @@ export default function HomeScreen() {
       },
     });
   }, [activeArea, router]);
+
+  const openLogin = useCallback(() => {
+    router.push({
+      pathname: "/login",
+      params: {
+        redirect: "/",
+        area: activeArea,
+      },
+    });
+  }, [activeArea, router]);
+
+  const handleLogout = useCallback(async () => {
+    if (signingOut) {
+      return;
+    }
+    setSigningOut(true);
+    try {
+      const result = await signOut();
+      if (!result.ok) {
+        Alert.alert(
+          "Could not log out",
+          result.errorMessage || "Please try again.",
+        );
+      }
+    } finally {
+      setSigningOut(false);
+    }
+  }, [signOut, signingOut]);
 
   const sectionTitle = selectedCategory
     ? selectedCategory.name
@@ -593,6 +632,75 @@ export default function HomeScreen() {
             </Pressable>
           </View>
 
+          {!authLoading ? (
+            <View style={styles.accountRow}>
+              <View style={styles.accountIdentity}>
+                <Ionicons
+                  name={
+                    isAuthenticated
+                      ? "checkmark-circle"
+                      : "person-circle-outline"
+                  }
+                  size={17}
+                  color={colors.secondary}
+                />
+                <Text style={styles.accountText} numberOfLines={1}>
+                  {isAuthenticated
+                    ? user?.email || "Signed in"
+                    : isAnonymous
+                      ? "Guest session · Log in to report"
+                      : "Log in to report local prices"}
+                </Text>
+              </View>
+
+              {isAuthenticated ? (
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.authPill,
+                    styles.logoutPill,
+                    signingOut && styles.authPillDisabled,
+                    pressed && styles.pressed,
+                  ]}
+                  onPress={handleLogout}
+                  disabled={signingOut}
+                  accessibilityRole="button"
+                  accessibilityLabel="Log out"
+                >
+                  {signingOut ? (
+                    <ActivityIndicator size="small" color={colors.primary} />
+                  ) : (
+                    <>
+                      <Ionicons
+                        name="log-out-outline"
+                        size={15}
+                        color={colors.primary}
+                      />
+                      <Text style={styles.logoutPillText}>Log out</Text>
+                    </>
+                  )}
+                </Pressable>
+              ) : (
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.authPill,
+                    styles.loginPill,
+                    pressed && styles.pressed,
+                  ]}
+                  onPress={openLogin}
+                  accessibilityRole="button"
+                  accessibilityLabel="Log in to MolTol"
+                >
+                  <Ionicons
+                    name="log-in-outline"
+                    size={15}
+                    color={colors.white}
+                  />
+                  <Text style={styles.loginPillText}>Log in</Text>
+                </Pressable>
+              )}
+            </View>
+          ) : null}
+
           <SearchBar
             value={searchQuery}
             onChangeText={setSearchQuery}
@@ -706,6 +814,63 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     color: colors.primary,
     flexShrink: 1,
+  },
+  accountRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: Spacing.two,
+    backgroundColor: colors.background,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: Radii.pill,
+    paddingLeft: 12,
+    paddingRight: 4,
+    paddingVertical: 3,
+  },
+  accountIdentity: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  accountText: {
+    flex: 1,
+    fontSize: Typography.caption,
+    fontWeight: "600",
+    color: colors.primary,
+  },
+  authPill: {
+    minHeight: 38,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 5,
+    borderRadius: Radii.pill,
+    paddingHorizontal: 13,
+    paddingVertical: 6,
+  },
+  loginPill: {
+    backgroundColor: colors.secondary,
+  },
+  loginPillText: {
+    fontSize: Typography.caption,
+    fontWeight: "700",
+    color: colors.white,
+  },
+  logoutPill: {
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  logoutPillText: {
+    fontSize: Typography.caption,
+    fontWeight: "700",
+    color: colors.primary,
+  },
+  authPillDisabled: {
+    opacity: 0.7,
   },
   centeredWrap: {
     flex: 1,

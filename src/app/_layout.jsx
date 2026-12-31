@@ -1,7 +1,7 @@
 import { DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 
 import { Colors } from '@/constants/theme';
-import { useAnonymousAuth } from '@/hooks/use-anonymous-auth';
+import { AuthProvider } from '@/contexts/AuthContext';
 
 const MolTolLightTheme = {
   ...DefaultTheme,
@@ -18,16 +18,18 @@ const MolTolLightTheme = {
 };
 
 export default function RootLayout() {
-  useAnonymousAuth();
-
   return (
     <ThemeProvider value={MolTolLightTheme}>
-      <Stack screenOptions={{ headerShown: false }}>
-        <Stack.Screen name="(tabs)" />
-        <Stack.Screen name="choose-area" />
-        <Stack.Screen name="item-prices" />
-        <Stack.Screen name="report-price" />
-      </Stack>
+      <AuthProvider>
+        <Stack screenOptions={{ headerShown: false }}>
+          <Stack.Screen name="(tabs)" />
+          <Stack.Screen name="choose-area" />
+          <Stack.Screen name="item-prices" />
+          <Stack.Screen name="report-price" />
+          <Stack.Screen name="login" />
+          <Stack.Screen name="signup" />
+        </Stack>
+      </AuthProvider>
     </ThemeProvider>
   );
 }

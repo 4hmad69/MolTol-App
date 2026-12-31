@@ -12,11 +12,23 @@ import {
 } from '../src/data/index.js';
 import {
   ensureAnonymousSession,
+  getActiveAuthenticatedSession,
   getCurrentAnonymousUserId,
+  getFriendlyAuthErrorMessage,
+  getSafeAuthRedirect,
+  isAnonymousUser,
+  isPermanentUser,
   isSessionExpired,
+  signInWithEmail,
+  signOutUser,
+  signUpWithEmail,
+  validateEmail,
+  validateLoginInput,
+  validatePassword,
+  validateSignupInput,
 } from '../src/lib/auth.js';
 import { fetchHomePriceData, fetchItemPriceData } from '../src/lib/priceQueries.js';
-import { fetchShopsForArea } from '../src/lib/priceReports.js';
+import { fetchShopsForArea, submitPriceReport } from '../src/lib/priceReports.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, '..');
@@ -30,13 +42,25 @@ const homeSource = readRepoFile('src/app/(tabs)/index.jsx');
 const chooseAreaSource = readRepoFile('src/app/choose-area.jsx');
 const itemPricesSource = readRepoFile('src/app/item-prices.jsx');
 const reportPriceSource = readRepoFile('src/app/report-price.jsx');
+const loginSource = readRepoFile('src/app/login.jsx');
+const signupSource = readRepoFile('src/app/signup.jsx');
+const rlsMigrationSource = readRepoFile('supabase/migrations/002_email_auth_rls.sql');
 
-for (const screenName of ['(tabs)', 'choose-area', 'item-prices', 'report-price']) {
+for (const screenName of [
+  '(tabs)',
+  'choose-area',
+  'item-prices',
+  'report-price',
+  'login',
+  'signup',
+]) {
   assert.ok(
     layoutSource.includes(`name="${screenName}"`),
     `Root layout must register ${screenName}`
   );
 }
+assert.ok(layoutSource.includes('AuthProvider'), 'Root layout must wrap app in AuthProvider');
+assert.ok(!layoutSource.includes('useAnonymousAuth'), 'Root layout must not start anonymous auth');
 
 const appDir = path.join(repoRoot, 'src/app');
 const topLevelRoutes = fs
@@ -48,7 +72,9 @@ assert.deepEqual(topLevelRoutes, [
   '_layout.jsx',
   'choose-area.jsx',
   'item-prices.jsx',
+  'login.jsx',
   'report-price.jsx',
+  'signup.jsx',
 ]);
 
 // Verify Home -> Choose Area, Home -> Item Prices, Home -> Report Price contracts.
@@ -76,6 +102,8 @@ for (const [label, source] of [
   ['choose-area', chooseAreaSource],
   ['item-prices', itemPricesSource],
   ['report-price', reportPriceSource],
+  ['login', loginSource],
+  ['signup', signupSource],
 ]) {
   assert.ok(!source.includes('demoReports'), `${label} must not reference demoReports`);
   assert.ok(!source.includes('DEMO_DATA_NOTICE'), `${label} must not reference DEMO_DATA_NOTICE`);
@@ -218,5 +246,269 @@ assert.equal(await getCurrentAnonymousUserId(mockAuthClient), 'anon-1');
 const missingAuthClient = await ensureAnonymousSession(null);
 assert.ok(missingAuthClient.error);
 assert.equal(missingAuthClient.userId, null);
+
+// Verify email/password auth helpers, validation, and safe redirects.
+assert.equal(isAnonymousUser({ id: 'a1', is_anonymous: true }), true);
+assert.equal(isAnonymousUser({ id: 'u1', email: 'a@b.com', is_anonymous: false }), false);
+assert.equal(isPermanentUser({ user: { id: 'a1', is_anonymous: true } }), false);
+assert.equal(isPermanentUser({ user: { id: 'u1', email: 'a@b.com', is_anonymous: false } }), true);
+assert.equal(isPermanentUser(null), false);
+
+assert.equal(validateEmail('').valid, false);
+assert.equal(validateEmail('not-an-email').valid, false);
+assert.equal(validateEmail(' User@Example.com ').email, 'user@example.com');
+assert.equal(validatePassword('12345').valid, false);
+assert.equal(validatePassword('123456').valid, true);
+assert.equal(
+  validateLoginInput({ email: 'user@example.com', password: '' }).field,
+  'password'
+);
+assert.equal(
+  validateSignupInput({
+    email: 'user@example.com',
+    password: 'password1',
+    confirmPassword: 'password2',
+  }).field,
+  'confirmPassword'
+);
+assert.equal(
+  validateSignupInput({
+    email: 'user@example.com',
+    password: 'password1',
+    confirmPassword: 'password1',
+  }).valid,
+  true
+);
+
+assert.deepEqual(
+  getSafeAuthRedirect({
+    redirect: '/report-price',
+    area: 'Johar Town',
+    item: 'White Sugar (Cheeni)',
+  }),
+  {
+    pathname: '/report-price',
+    params: { area: 'Johar Town', item: 'White Sugar (Cheeni)' },
+  }
+);
+assert.deepEqual(
+  getSafeAuthRedirect({ redirect: 'https://evil.example', area: 'Gulberg' }),
+  { pathname: '/', params: { area: 'Gulberg' } }
+);
+
+assert.match(
+  getFriendlyAuthErrorMessage({ message: 'Invalid login credentials' }, 'login'),
+  /incorrect email or password/i
+);
+assert.match(
+  getFriendlyAuthErrorMessage({ message: 'Email not confirmed' }, 'login'),
+  /confirm your email/i
+);
+
+const futureExp = Math.floor(Date.now() / 1000) + 3600;
+const pastExp = Math.floor(Date.now() / 1000) - 60;
+
+// Signup with email confirmation enabled returns no session.
+const signupConfirmClient = {
+  auth: {
+    signUp: async () => ({
+      data: { user: { id: 'new-1', email: 'new@example.com', identities: [{ id: 'i1' }] }, session: null },
+      error: null,
+    }),
+  },
+};
+const confirmSignupRes = await signUpWithEmail(signupConfirmClient, {
+  email: 'new@example.com',
+  password: 'password123',
+  confirmPassword: 'password123',
+});
+assert.equal(confirmSignupRes.ok, true);
+assert.equal(confirmSignupRes.needsEmailConfirmation, true);
+assert.equal(confirmSignupRes.alreadyRegistered, false);
+assert.equal(confirmSignupRes.session, null);
+
+// Signup obfuscated duplicate email (empty identities array).
+const signupExistingClient = {
+  auth: {
+    signUp: async () => ({
+      data: { user: { id: 'dup-1', email: 'dup@example.com', identities: [] }, session: null },
+      error: null,
+    }),
+  },
+};
+const dupSignupRes = await signUpWithEmail(signupExistingClient, {
+  email: 'dup@example.com',
+  password: 'password123',
+  confirmPassword: 'password123',
+});
+assert.equal(dupSignupRes.ok, true);
+assert.equal(dupSignupRes.needsEmailConfirmation, true);
+assert.equal(dupSignupRes.alreadyRegistered, true);
+
+// Login success and invalid credentials.
+const loginClient = {
+  auth: {
+    signInWithPassword: async ({ email, password }) => {
+      if (password === 'correct123') {
+        return {
+          data: {
+            session: { user: { id: 'reg-1', email, is_anonymous: false }, expires_at: futureExp },
+            user: { id: 'reg-1', email, is_anonymous: false },
+          },
+          error: null,
+        };
+      }
+      return { data: { session: null, user: null }, error: { message: 'Invalid login credentials' } };
+    },
+    signOut: async () => ({ error: null }),
+  },
+};
+const badLogin = await signInWithEmail(loginClient, {
+  email: 'reg@example.com',
+  password: 'wrong',
+});
+assert.equal(badLogin.ok, false);
+assert.match(badLogin.errorMessage, /incorrect email or password/i);
+
+const goodLogin = await signInWithEmail(loginClient, {
+  email: 'reg@example.com',
+  password: 'correct123',
+});
+assert.equal(goodLogin.ok, true);
+assert.equal(goodLogin.user.id, 'reg-1');
+
+const logoutRes = await signOutUser(loginClient);
+assert.equal(logoutRes.ok, true);
+
+// Active session helper rejects missing, anonymous, and expired sessions.
+const makeSessionClient = (session, refreshResult = { data: { session: null }, error: null }) => ({
+  auth: {
+    getSession: async () => ({ data: { session }, error: null }),
+    refreshSession: async () => refreshResult,
+    signInAnonymously: async () => {
+      throw new Error('signInAnonymously must never be called for protected actions');
+    },
+  },
+});
+
+const noSessionActive = await getActiveAuthenticatedSession(makeSessionClient(null));
+assert.equal(noSessionActive.isAuthenticated, false);
+assert.equal(noSessionActive.isAnonymous, false);
+
+const anonSessionActive = await getActiveAuthenticatedSession(
+  makeSessionClient({ user: { id: 'anon-9', is_anonymous: true }, expires_at: futureExp })
+);
+assert.equal(anonSessionActive.isAuthenticated, false);
+assert.equal(anonSessionActive.isAnonymous, true);
+
+const expiredSessionActive = await getActiveAuthenticatedSession(
+  makeSessionClient({ user: { id: 'reg-1', is_anonymous: false }, expires_at: pastExp })
+);
+assert.equal(expiredSessionActive.isAuthenticated, false);
+assert.equal(expiredSessionActive.expired, true);
+
+const refreshedSessionActive = await getActiveAuthenticatedSession(
+  makeSessionClient(
+    { user: { id: 'reg-1', is_anonymous: false }, expires_at: pastExp },
+    {
+      data: {
+        session: { user: { id: 'reg-1', is_anonymous: false }, expires_at: futureExp },
+      },
+      error: null,
+    }
+  )
+);
+assert.equal(refreshedSessionActive.isAuthenticated, true);
+assert.equal(refreshedSessionActive.userId, 'reg-1');
+
+// Report submission rejects unauthenticated, anonymous, and expired sessions without DB writes.
+let writeAttempts = 0;
+const makeReportClient = (session, refreshResult) => ({
+  auth: makeSessionClient(session, refreshResult).auth,
+  from: (table) => {
+    const filters = [];
+    const apply = (rows) =>
+      rows.filter((row) => filters.every(([field, value]) => row[field] === value));
+    const getRows = () => {
+      if (table === 'areas') return apply(mockDb.areas);
+      if (table === 'products') return apply(mockDb.products);
+      if (table === 'shops') return apply(mockDb.shops);
+      return [];
+    };
+    const chain = {
+      select: () => chain,
+      eq: (field, value) => {
+        filters.push([field, value]);
+        return chain;
+      },
+      maybeSingle: async () => ({ data: getRows()[0] || null, error: null }),
+      insert: (payload) => {
+        writeAttempts += 1;
+        return {
+          select: () => ({
+            single: async () => ({
+              data: { id: `${table}-new-1`, created_at: new Date().toISOString(), ...payload },
+              error: null,
+            }),
+          }),
+        };
+      },
+    };
+    return chain;
+  },
+});
+
+const baseReportPayload = {
+  areaName: 'Johar Town',
+  product: findProduct('White Sugar (Cheeni)'),
+  selectedShop: 'Other Shop',
+  newShopName: 'New Corner Store',
+  quantity: '1 kg',
+  price: '175',
+};
+
+const unauthReport = await submitPriceReport(makeReportClient(null), baseReportPayload);
+assert.equal(unauthReport.ok, false);
+assert.equal(unauthReport.requiresAuth, true);
+
+const anonReport = await submitPriceReport(
+  makeReportClient({ user: { id: 'anon-9', is_anonymous: true }, expires_at: futureExp }),
+  baseReportPayload
+);
+assert.equal(anonReport.ok, false);
+assert.equal(anonReport.requiresAuth, true);
+assert.equal(anonReport.isAnonymous, true);
+
+const expiredReport = await submitPriceReport(
+  makeReportClient({ user: { id: 'reg-1', is_anonymous: false }, expires_at: pastExp }),
+  baseReportPayload
+);
+assert.equal(expiredReport.ok, false);
+assert.equal(expiredReport.requiresAuth, true);
+assert.equal(expiredReport.expired, true);
+assert.equal(writeAttempts, 0);
+
+// Registered non-anonymous user can create a shop and insert a price report.
+const validReport = await submitPriceReport(
+  makeReportClient({ user: { id: 'reg-1', email: 'reg@example.com', is_anonymous: false }, expires_at: futureExp }),
+  baseReportPayload
+);
+assert.equal(validReport.ok, true);
+assert.equal(validReport.userId, 'reg-1');
+assert.equal(validReport.shopCreated, true);
+assert.equal(validReport.shop.created_by, 'reg-1');
+assert.equal(validReport.report.submitted_by, 'reg-1');
+assert.equal(writeAttempts, 2);
+
+// Verify RLS migration enforces non-anonymous inserts without destructive SQL.
+assert.match(rlsMigrationSource, /Authenticated users can add shops/);
+assert.match(rlsMigrationSource, /Authenticated users can insert own price reports/);
+assert.match(rlsMigrationSource, /created_by = auth\.uid\(\)/);
+assert.match(rlsMigrationSource, /submitted_by = auth\.uid\(\)/);
+assert.equal(
+  (rlsMigrationSource.match(/coalesce\(\(auth\.jwt\(\) ->> 'is_anonymous'\)::boolean, false\) = false/g) || []).length,
+  2
+);
+assert.ok(!/drop\s+table|delete\s+from|truncate/i.test(rlsMigrationSource));
 
 console.log('ALL_NAVIGATION_CHECKS_PASSED');
