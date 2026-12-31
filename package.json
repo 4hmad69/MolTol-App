@@ -40,7 +40,10 @@
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
-    "lint": "expo lint"
+    "lint": "expo lint",
+    "test": "node scripts/verify-calculations.mjs && node scripts/verify-navigation.mjs",
+    "test:calculations": "node scripts/verify-calculations.mjs",
+    "test:navigation": "node scripts/verify-navigation.mjs"
   },
   "private": true
 }

@@ -27,6 +27,7 @@ import {
   compareShopsForProduct,
   excludeExtremePrices,
   formatCurrency,
+  getRecencyWeight,
   isShopAboveUsualPrice,
   normalizePrice,
   parseQuantity,
@@ -76,9 +77,27 @@ assert.equal(
   180
 );
 
+assert.equal(calculateMedian([]), null);
+assert.equal(calculateMedian([42]), 42);
 assert.equal(calculateMedian([10, 30, 20]), 20);
 assert.equal(calculateMedian([10, 20, 30, 40]), 25);
 
+assert.equal(getRecencyWeight(daysAgo(0), fixedNow), 3);
+assert.equal(getRecencyWeight(daysAgo(7), fixedNow), 3);
+assert.equal(getRecencyWeight(daysAgo(8), fixedNow), 2);
+assert.equal(getRecencyWeight(daysAgo(14), fixedNow), 2);
+assert.equal(getRecencyWeight(daysAgo(15), fixedNow), 1);
+assert.equal(getRecencyWeight(daysAgo(30), fixedNow), 1);
+assert.equal(getRecencyWeight(daysAgo(31), fixedNow), 0.5);
+assert.equal(getRecencyWeight('invalid-date', fixedNow), 0);
+
+assert.equal(
+  calculateWeightedMedian([
+    { value: 100, weight: 2 },
+    { value: 200, weight: 2 },
+  ]),
+  150
+);
 assert.equal(
   calculateWeightedMedian([
     { value: 100, weight: 1 },
@@ -86,6 +105,16 @@ assert.equal(
   ]),
   200
 );
+
+assert.equal(normalizePrice('45', '0.25 kg', '1 kg').normalizedPrice, 180);
+assert.equal(normalizePrice('115', '0.5 liter', '1 litre').normalizedPrice, 230);
+assert.equal(normalizePrice('225', '1.25 kgs', '1 kg').normalizedPrice, 180);
+assert.equal(normalizePrice('130', '250 ml', '1 litre').normalizedPrice, 520);
+assert.equal(normalizePrice('135', '750 gm', '1 kg').normalizedPrice, 180);
+assert.equal(normalizePrice('160', '1 kilogram', '1 kg').normalizedPrice, 160);
+assert.equal(normalizePrice('230', '1 ltr', '1 litre').normalizedPrice, 230);
+assert.equal(normalizePrice('680', '2 dozens', 'dozen').normalizedPrice, 340);
+assert.equal(normalizePrice('200', '2 bars', 'bar').normalizedPrice, 100);
 
 const typoDataset = [
   { id: '1', areaId: 'a', productId: 'p', normalizedPrice: 155, createdAt: daysAgo(1) },
