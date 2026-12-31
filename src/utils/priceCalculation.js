@@ -106,6 +106,9 @@ export function filterValidReports(reports, { areaId, productId } = {}) {
     if (areaId && report.areaId !== areaId) {
       return false;
     }
+    if (report.shopAreaId && report.areaId && report.shopAreaId !== report.areaId) {
+      return false;
+    }
     if (productId && report.productId !== productId) {
       return false;
     }
@@ -332,6 +335,9 @@ export function compareShopsForProduct(
       entry.latestPrice = Number(report.normalizedPrice);
       entry.lastReportedAt = report.createdAt;
       entry.lastReportedTime = reportTime;
+      if (report.shopName) {
+        entry.name = report.shopName;
+      }
     }
   }
 

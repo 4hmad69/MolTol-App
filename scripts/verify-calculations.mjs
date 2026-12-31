@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 
 import { buildDemoReports, getAreaByName, getProductByName } from '../src/data/index.js';
 import {
+  fetchAreaReports,
   fetchHomePriceData,
   fetchItemPriceData,
   mapDbReportToCalculationReport,
@@ -344,6 +345,204 @@ assert.equal(
 assert.equal(sugarItemIntegration.summary.shops[0].price, 170);
 assert.equal(sugarItemIntegration.summary.shops[1].price, 176);
 assert.equal(sugarItemIntegration.summary.shops[2].price, 180);
+
+// Commit 10: area isolation, product isolation, valid approved reports,
+// latest shop prices, cheapest-first sorting, and empty-area handling.
+assert.equal(
+  mapDbReportToCalculationReport({ ...mockDbReports[2], is_approved: null }).isApproved,
+  false
+);
+assert.equal(
+  mapDbReportToCalculationReport({ ...mockDbReports[2], is_approved: undefined }).isApproved,
+  false
+);
+
+const emptyProductIdsResult = await fetchAreaReports(mockSupabase, {
+  areaId: 'a-jt',
+  productIds: [],
+});
+assert.equal(emptyProductIdsResult.error, null);
+assert.deepEqual(emptyProductIdsResult.data, []);
+
+// Defensive filtering even if a response ignores query filters.
+const unfilteredMockClient = {
+  from: () => {
+    const chain = {
+      select: () => chain,
+      eq: () => chain,
+      in: () => chain,
+      order: async () => ({
+        data: [
+          { id: 'u1', product_id: 'p-sugar', area_id: 'a-jt', shop_id: 's1', quantity: 1, quantity_unit: 'kg', original_price: 175, normalized_price: 175, comparison_unit: 'kg', is_approved: true, created_at: daysAgo(1), shops: { id: 's1', area_id: 'a-jt', name: 'Valid JT Shop' } },
+          { id: 'u2', product_id: 'p-sugar', area_id: 'a-mt', shop_id: 's9', quantity: 1, quantity_unit: 'kg', original_price: 140, normalized_price: 140, comparison_unit: 'kg', is_approved: true, created_at: daysAgo(1), shops: { id: 's9', area_id: 'a-mt', name: 'Wrong Area Shop' } },
+          { id: 'u3', product_id: 'p-two', area_id: 'a-jt', shop_id: 's2', quantity: 1, quantity_unit: 'kg', original_price: 130, normalized_price: 130, comparison_unit: 'kg', is_approved: true, created_at: daysAgo(1), shops: { id: 's2', area_id: 'a-jt', name: 'Wrong Product Shop' } },
+          { id: 'u4', product_id: 'p-sugar', area_id: 'a-jt', shop_id: 's3', quantity: 1, quantity_unit: 'kg', original_price: 120, normalized_price: 120, comparison_unit: 'kg', is_approved: false, created_at: daysAgo(1), shops: { id: 's3', area_id: 'a-jt', name: 'Unapproved Shop' } },
+          { id: 'u5', product_id: 'p-sugar', area_id: 'a-jt', shop_id: 's4', quantity: 1, quantity_unit: 'kg', original_price: 125, normalized_price: 125, comparison_unit: 'kg', is_approved: null, created_at: daysAgo(1), shops: { id: 's4', area_id: 'a-jt', name: 'Null Approval Shop' } },
+          { id: 'u6', product_id: 'p-sugar', area_id: 'a-jt', shop_id: 's5', quantity: 1, quantity_unit: 'kg', original_price: 110, normalized_price: 110, comparison_unit: 'kg', is_approved: true, created_at: daysAgo(1), shops: { id: 's5', area_id: 'a-mt', name: 'Mismatched Shop Area' } },
+        ],
+        error: null,
+      }),
+    };
+    return chain;
+  },
+};
+
+const defensiveFetch = await fetchAreaReports(unfilteredMockClient, {
+  areaId: 'a-jt',
+  productId: 'p-sugar',
+});
+assert.equal(defensiveFetch.error, null);
+assert.deepEqual(
+  defensiveFetch.data.map((r) => r.shopName),
+  ['Valid JT Shop']
+);
+
+const comparisonDataset = [
+  // Shop A: older cheaper price (160) should be replaced by latest valid price (182),
+  // while newer unapproved (100), invalid price (0), invalid date, and typo outlier (1900) are ignored.
+  { id: 'c1', areaId: 'a-jt', productId: 'p-sugar', shopId: 's-a', shopAreaId: 'a-jt', shopName: 'Alpha Mart', normalizedPrice: 182, isApproved: true, createdAt: daysAgo(1) },
+  { id: 'c2', areaId: 'a-jt', productId: 'p-sugar', shopId: 's-a', shopAreaId: 'a-jt', shopName: 'Alpha Mart', normalizedPrice: 160, isApproved: true, createdAt: daysAgo(6) },
+  { id: 'c3', areaId: 'a-jt', productId: 'p-sugar', shopId: 's-a', shopAreaId: 'a-jt', shopName: 'Alpha Mart', normalizedPrice: 100, isApproved: false, createdAt: daysAgo(0.1) },
+  { id: 'c4', areaId: 'a-jt', productId: 'p-sugar', shopId: 's-a', shopAreaId: 'a-jt', shopName: 'Alpha Mart', normalizedPrice: 0, isApproved: true, createdAt: daysAgo(0.1) },
+  { id: 'c5', areaId: 'a-jt', productId: 'p-sugar', shopId: 's-a', shopAreaId: 'a-jt', shopName: 'Alpha Mart', normalizedPrice: 150, isApproved: true, createdAt: 'not-a-date' },
+  { id: 'c6', areaId: 'a-jt', productId: 'p-sugar', shopId: 's-a', shopAreaId: 'a-jt', shopName: 'Alpha Mart', normalizedPrice: 1900, isApproved: true, createdAt: daysAgo(0.2) },
+  // Shop B and Shop C: tied at Rs. 175 -> alphabetical tie-break (Bazaar Fresh before Corner Store).
+  { id: 'c7', areaId: 'a-jt', productId: 'p-sugar', shopId: 's-c', shopAreaId: 'a-jt', shopName: 'Corner Store', normalizedPrice: 175, isApproved: true, createdAt: daysAgo(2) },
+  { id: 'c8', areaId: 'a-jt', productId: 'p-sugar', shopId: 's-b', shopAreaId: 'a-jt', shopName: 'Bazaar Fresh', normalizedPrice: 175, isApproved: true, createdAt: daysAgo(3) },
+  // Shop D: cheapest at Rs. 170 (older report 185 ignored).
+  { id: 'c9', areaId: 'a-jt', productId: 'p-sugar', shopId: 's-d', shopAreaId: 'a-jt', shopName: 'Daily Kiryana', normalizedPrice: 185, isApproved: true, createdAt: daysAgo(5) },
+  { id: 'c10', areaId: 'a-jt', productId: 'p-sugar', shopId: 's-d', shopAreaId: 'a-jt', shopName: 'Daily Kiryana', normalizedPrice: 170, isApproved: true, createdAt: daysAgo(1) },
+  // Same shop & area, different product -> must NOT leak into p-sugar comparison.
+  { id: 'c11', areaId: 'a-jt', productId: 'p-two', shopId: 's-a', shopAreaId: 'a-jt', shopName: 'Alpha Mart', normalizedPrice: 120, isApproved: true, createdAt: daysAgo(0.1) },
+  { id: 'c12', areaId: 'a-jt', productId: 'p-two', shopId: 's-other-prod', shopAreaId: 'a-jt', shopName: 'Shakkar Only Shop', normalizedPrice: 210, isApproved: true, createdAt: daysAgo(1) },
+  // Different area, same product -> must NOT leak into a-jt comparison.
+  { id: 'c13', areaId: 'a-mt', productId: 'p-sugar', shopId: 's-mt-1', shopAreaId: 'a-mt', shopName: 'Model Town Mart', normalizedPrice: 140, isApproved: true, createdAt: daysAgo(0.5) },
+  // Mismatched shopAreaId -> must be excluded.
+  { id: 'c14', areaId: 'a-jt', productId: 'p-sugar', shopId: 's-leak', shopAreaId: 'a-mt', shopName: 'Cross Area Leak', normalizedPrice: 130, isApproved: true, createdAt: daysAgo(0.5) },
+];
+
+const jtSugarComparison = summarizeProductPrices(comparisonDataset, {
+  areaId: 'a-jt',
+  productId: 'p-sugar',
+  now: fixedNow,
+});
+assert.equal(jtSugarComparison.hasEnoughReports, true);
+assert.equal(jtSugarComparison.excludedOutlierCount, 1);
+assert.deepEqual(
+  jtSugarComparison.shops.map((s) => ({ name: s.name, price: s.price })),
+  [
+    { name: 'Daily Kiryana', price: 170 },
+    { name: 'Bazaar Fresh', price: 175 },
+    { name: 'Corner Store', price: 175 },
+    { name: 'Alpha Mart', price: 182 },
+  ]
+);
+
+const jtShakkarComparison = summarizeProductPrices(comparisonDataset, {
+  areaId: 'a-jt',
+  productId: 'p-two',
+  now: fixedNow,
+});
+assert.equal(jtShakkarComparison.hasEnoughReports, false);
+assert.deepEqual(
+  jtShakkarComparison.shops.map((s) => ({ name: s.name, price: s.price })),
+  [
+    { name: 'Alpha Mart', price: 120 },
+    { name: 'Shakkar Only Shop', price: 210 },
+  ]
+);
+
+const mtSugarComparison = summarizeProductPrices(comparisonDataset, {
+  areaId: 'a-mt',
+  productId: 'p-sugar',
+  now: fixedNow,
+});
+assert.equal(mtSugarComparison.hasEnoughReports, false);
+assert.deepEqual(
+  mtSugarComparison.shops.map((s) => ({ name: s.name, price: s.price })),
+  [{ name: 'Model Town Mart', price: 140 }]
+);
+
+// Area switching via Supabase query helper returns fresh area-specific shop lists
+// and handles areas with zero reports gracefully with no demo fallback.
+const areaSwitchAreas = [
+  ...mockAreas,
+  { id: 'a-wc', slug: 'walled-city', name: 'Walled City' },
+];
+const areaSwitchReports = [
+  { id: 'as1', product_id: 'p-sugar', area_id: 'a-jt', shop_id: 's1', quantity: 1, quantity_unit: 'kg', original_price: 180, normalized_price: 180, comparison_unit: 'kg', is_approved: true, created_at: daysAgo(1), shops: { id: 's1', area_id: 'a-jt', name: 'JT Expensive' } },
+  { id: 'as2', product_id: 'p-sugar', area_id: 'a-jt', shop_id: 's2', quantity: 1, quantity_unit: 'kg', original_price: 165, normalized_price: 165, comparison_unit: 'kg', is_approved: true, created_at: daysAgo(1), shops: { id: 's2', area_id: 'a-jt', name: 'JT Cheap' } },
+  { id: 'as3', product_id: 'p-sugar', area_id: 'a-jt', shop_id: 's2', quantity: 1, quantity_unit: 'kg', original_price: 155, normalized_price: 155, comparison_unit: 'kg', is_approved: true, created_at: daysAgo(4), shops: { id: 's2', area_id: 'a-jt', name: 'JT Cheap' } },
+  { id: 'as4', product_id: 'p-sugar', area_id: 'a-mt', shop_id: 's9', quantity: 1, quantity_unit: 'kg', original_price: 192, normalized_price: 192, comparison_unit: 'kg', is_approved: true, created_at: daysAgo(1), shops: { id: 's9', area_id: 'a-mt', name: 'MT Store' } },
+];
+const areaSwitchClient = {
+  from: (table) => {
+    const filters = [];
+    const applyFilters = (items) =>
+      items.filter((item) =>
+        filters.every(([type, field, value]) => {
+          if (type === 'eq') return item[field] === value;
+          if (type === 'in') return value.includes(item[field]);
+          return true;
+        })
+      );
+    const getData = () => {
+      if (table === 'categories') return applyFilters(mockCategories);
+      if (table === 'areas') return applyFilters(areaSwitchAreas);
+      if (table === 'products') return applyFilters(mockProducts);
+      if (table === 'price_reports') return applyFilters(areaSwitchReports);
+      return [];
+    };
+    const chain = {
+      select: () => chain,
+      eq: (field, value) => {
+        filters.push(['eq', field, value]);
+        return chain;
+      },
+      in: (field, value) => {
+        filters.push(['in', field, value]);
+        return chain;
+      },
+      order: async () => ({ data: getData(), error: null }),
+      maybeSingle: async () => ({ data: getData()[0] || null, error: null }),
+    };
+    return chain;
+  },
+};
+
+const switchedJt = await fetchItemPriceData(areaSwitchClient, {
+  areaName: 'Johar Town',
+  productIdentifier: 'White Sugar (Cheeni)',
+  now: fixedNow,
+});
+const switchedMt = await fetchItemPriceData(areaSwitchClient, {
+  areaName: 'Model Town',
+  productIdentifier: 'White Sugar (Cheeni)',
+  now: fixedNow,
+});
+const switchedEmpty = await fetchItemPriceData(areaSwitchClient, {
+  areaName: 'Walled City',
+  productIdentifier: 'White Sugar (Cheeni)',
+  now: fixedNow,
+});
+
+assert.equal(switchedJt.ok, true);
+assert.deepEqual(
+  switchedJt.summary.shops.map((s) => ({ name: s.name, price: s.price })),
+  [
+    { name: 'JT Cheap', price: 165 },
+    { name: 'JT Expensive', price: 180 },
+  ]
+);
+assert.equal(switchedMt.ok, true);
+assert.deepEqual(
+  switchedMt.summary.shops.map((s) => ({ name: s.name, price: s.price })),
+  [{ name: 'MT Store', price: 192 }]
+);
+assert.equal(switchedEmpty.ok, true);
+assert.equal(switchedEmpty.summary.hasEnoughReports, false);
+assert.equal(switchedEmpty.summary.validReportCount, 0);
+assert.deepEqual(switchedEmpty.summary.shops, []);
 
 console.log('ALL_CALCULATION_CHECKS_PASSED');
 console.log('Johar Town Atta:', {

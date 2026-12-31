@@ -32,6 +32,7 @@ export function mapDbReportToCalculationReport(row) {
     productId: row.product_id,
     areaId: row.area_id,
     shopId: row.shop_id,
+    shopAreaId: row.shops?.area_id ?? null,
     shopName: row.shops?.name || 'Unknown Shop',
     submittedBy: row.submitted_by || null,
     quantity: Number(row.quantity),
@@ -39,7 +40,7 @@ export function mapDbReportToCalculationReport(row) {
     originalPrice: Number(row.original_price),
     normalizedPrice: Number(row.normalized_price),
     comparisonUnit: row.comparison_unit,
-    isApproved: row.is_approved !== false,
+    isApproved: row.is_approved === true,
     createdAt: row.created_at,
     isDemo: false,
   };
@@ -159,10 +160,18 @@ export async function fetchAreaReports(
     };
   }
 
+  if (Array.isArray(productIds) && productIds.length === 0) {
+    return {
+      data: [],
+      error: null,
+      errorMessage: null,
+    };
+  }
+
   let query = client
     .from('price_reports')
     .select(
-      'id, product_id, area_id, shop_id, submitted_by, quantity, quantity_unit, original_price, normalized_price, comparison_unit, is_approved, created_at, shops(id, name)'
+      'id, product_id, area_id, shop_id, submitted_by, quantity, quantity_unit, original_price, normalized_price, comparison_unit, is_approved, created_at, shops(id, area_id, name)'
     )
     .eq('area_id', areaId)
     .eq('is_approved', true);
@@ -185,8 +194,34 @@ export async function fetchAreaReports(
     };
   }
 
+  const productIdSet =
+    !productId && Array.isArray(productIds) && productIds.length > 0
+      ? new Set(productIds)
+      : null;
+
+  const filteredReports = (data || [])
+    .map(mapDbReportToCalculationReport)
+    .filter((report) => {
+      if (!report.isApproved) {
+        return false;
+      }
+      if (report.areaId !== areaId) {
+        return false;
+      }
+      if (report.shopAreaId && report.shopAreaId !== areaId) {
+        return false;
+      }
+      if (productId && report.productId !== productId) {
+        return false;
+      }
+      if (productIdSet && !productIdSet.has(report.productId)) {
+        return false;
+      }
+      return true;
+    });
+
   return {
-    data: (data || []).map(mapDbReportToCalculationReport),
+    data: filteredReports,
     error: null,
     errorMessage: null,
   };

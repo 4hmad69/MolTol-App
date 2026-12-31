@@ -1,7 +1,7 @@
 
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -31,13 +31,18 @@ export default function ItemPricesScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [errorMessage, setErrorMessage] = useState(null);
+  const latestRequestIdRef = useRef(0);
 
   const loadItemPrices = useCallback(
     async ({ isRefresh = false } = {}) => {
+      const requestId = latestRequestIdRef.current + 1;
+      latestRequestIdRef.current = requestId;
+
       if (isRefresh) {
         setRefreshing(true);
       } else {
         setLoading(true);
+        setItemData(null);
       }
       setErrorMessage(null);
 
@@ -45,6 +50,10 @@ export default function ItemPricesScreen() {
         areaName: areaParam,
         productIdentifier: itemParam,
       });
+
+      if (latestRequestIdRef.current !== requestId) {
+        return;
+      }
 
       if (!result.ok) {
         setItemData(null);

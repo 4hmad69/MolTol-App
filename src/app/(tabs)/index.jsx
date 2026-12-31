@@ -1,6 +1,6 @@
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -26,11 +26,13 @@ export default function HomeScreen() {
   const [selectedArea, setSelectedArea] = useState(
     areaParam || defaultArea.name,
   );
+  const activeArea = areaParam || selectedArea;
   const [categories, setCategories] = useState([]);
   const [featuredSummaries, setFeaturedSummaries] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [errorMessage, setErrorMessage] = useState(null);
+  const latestRequestIdRef = useRef(0);
 
   useEffect(() => {
     if (areaParam) {
@@ -40,17 +42,25 @@ export default function HomeScreen() {
 
   const loadHomeData = useCallback(
     async ({ isRefresh = false } = {}) => {
+      const requestId = latestRequestIdRef.current + 1;
+      latestRequestIdRef.current = requestId;
+
       if (isRefresh) {
         setRefreshing(true);
       } else {
         setLoading(true);
+        setFeaturedSummaries([]);
       }
       setErrorMessage(null);
 
       const result = await fetchHomePriceData(supabase, {
-        areaName: selectedArea,
+        areaName: activeArea,
         featuredProductNames,
       });
+
+      if (latestRequestIdRef.current !== requestId) {
+        return;
+      }
 
       if (!result.ok) {
         setCategories([]);
@@ -67,7 +77,7 @@ export default function HomeScreen() {
         setLoading(false);
       }
     },
-    [selectedArea],
+    [activeArea],
   );
 
   useFocusEffect(
@@ -79,7 +89,7 @@ export default function HomeScreen() {
   const openChooseArea = () => {
     router.push({
       pathname: "/choose-area",
-      params: { area: selectedArea },
+      params: { area: activeArea },
     });
   };
 
@@ -88,7 +98,7 @@ export default function HomeScreen() {
       pathname: "/item-prices",
       params: {
         item: itemName,
-        area: selectedArea,
+        area: activeArea,
       },
     });
   };
@@ -97,7 +107,7 @@ export default function HomeScreen() {
     router.push({
       pathname: "/report-price",
       params: {
-        area: selectedArea,
+        area: activeArea,
       },
     });
   };
@@ -150,7 +160,7 @@ export default function HomeScreen() {
               style={styles.areaSelectorIcon}
             />
 
-            <Text style={styles.areaSelectorText}>{selectedArea}</Text>
+            <Text style={styles.areaSelectorText}>{activeArea}</Text>
 
             <Ionicons name="chevron-down" size={22} color={colors.secondary} />
           </Pressable>
@@ -219,7 +229,7 @@ export default function HomeScreen() {
                 <View>
                   <Text style={styles.sectionTitle}>Grocery Prices</Text>
                   <Text style={styles.sectionSubtitle}>
-                    Usual prices in {selectedArea}.
+                    Usual prices in {activeArea}.
                   </Text>
                 </View>
               </View>
@@ -263,7 +273,7 @@ export default function HomeScreen() {
               ) : (
                 <View style={styles.emptyCard}>
                   <Text style={styles.emptyText}>
-                    No grocery items found in {selectedArea}.
+                    No grocery items found in {activeArea}.
                   </Text>
                 </View>
               )}
