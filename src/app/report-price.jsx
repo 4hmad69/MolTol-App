@@ -1,7 +1,8 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
   Platform,
@@ -20,14 +21,10 @@ import {
   defaultArea,
   findProduct,
   getProductsByCategory,
-  getShopsForArea,
+  getSingleParam,
 } from "@/data";
-import { getSingleParam } from "@/data/models";
-import {
-  formatCurrency,
-  normalizePrice,
-  validatePriceReportInput,
-} from "@/utils/priceNormalization";
+import { fetchShopsForArea, submitPriceReport, supabase } from "@/lib";
+import { formatCurrency, normalizePrice } from "@/utils/priceNormalization";
 
 const colors = Colors.light;
 
@@ -38,7 +35,9 @@ export default function ReportPriceScreen() {
   const initialArea = getSingleParam(area, defaultArea.name);
   const initialProduct = findProduct(getSingleParam(item));
 
-  const areaShops = useMemo(() => getShopsForArea(initialArea), [initialArea]);
+  const [areaShops, setAreaShops] = useState([]);
+  const [shopsLoading, setShopsLoading] = useState(true);
+  const [shopsError, setShopsError] = useState(null);
 
   const [selectedCategoryId, setSelectedCategoryId] = useState(
     initialProduct ? initialProduct.categoryId : categories[0].id,
@@ -52,6 +51,27 @@ export default function ReportPriceScreen() {
     initialProduct ? initialProduct.unit : "1 kg",
   );
   const [price, setPrice] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState(null);
+
+  const isSubmittingRef = useRef(false);
+
+  const loadShops = useCallback(async () => {
+    setShopsLoading(true);
+    setShopsError(null);
+    const result = await fetchShopsForArea(supabase, initialArea);
+    if (result.error) {
+      setAreaShops([]);
+      setShopsError(result.errorMessage);
+    } else {
+      setAreaShops(result.shops);
+    }
+    setShopsLoading(false);
+  }, [initialArea]);
+
+  useEffect(() => {
+    loadShops();
+  }, [loadShops]);
 
   const categoryProducts = useMemo(
     () => getProductsByCategory(selectedCategoryId),
@@ -79,44 +99,73 @@ export default function ReportPriceScreen() {
     if (!itemsInCategory.some((product) => product.name === selectedItem)) {
       setSelectedItem("");
     }
+    if (submitError) {
+      setSubmitError(null);
+    }
   };
 
   const handleSelectProduct = (product) => {
     setSelectedItem(product.name);
     setQuantity(product.unit);
+    if (submitError) {
+      setSubmitError(null);
+    }
   };
 
-  const handleSubmit = () => {
-    const validation = validatePriceReportInput({
-      product: selectedProduct,
-      area: initialArea,
-      selectedShop,
-      newShopName,
-      quantity,
-      price,
-    });
-
-    if (!validation.valid) {
-      Alert.alert(validation.title, validation.error);
+  const handleSubmit = async () => {
+    if (isSubmittingRef.current || submitting) {
       return;
     }
 
-    const { shopName, normalized } = validation;
+    isSubmittingRef.current = true;
+    setSubmitting(true);
+    setSubmitError(null);
 
-    Alert.alert(
-      "Report sent",
-      `Your price report has been validated (demo mode).\n\nItem: ${selectedProduct.name}\nShop: ${shopName}\nPrice paid: ${formatCurrency(normalized.originalPrice)}\nCalculated price: ${formatCurrency(normalized.normalizedPrice, { maximumFractionDigits: 2 })} per ${normalized.comparisonUnit}`,
-      [
-        {
-          text: "OK",
-          onPress: () =>
-            router.replace({
-              pathname: "/",
-              params: { area: initialArea },
-            }),
-        },
-      ],
-    );
+    try {
+      const result = await submitPriceReport(supabase, {
+        areaName: initialArea,
+        product: selectedProduct,
+        selectedShop,
+        newShopName,
+        quantity,
+        price,
+      });
+
+      if (!result.ok) {
+        if (result.title === "Report not sent") {
+          setSubmitError(result.error);
+        }
+        Alert.alert(result.title, result.error);
+        return;
+      }
+
+      if (result.shopCreated) {
+        setAreaShops((prev) =>
+          [...prev, result.shop].sort((a, b) => a.name.localeCompare(b.name)),
+        );
+      }
+
+      Alert.alert(
+        "Report sent",
+        `Your price report has been saved.\n\nItem: ${result.product.name}\nShop: ${result.shop.name}\nPrice paid: ${formatCurrency(result.normalized.originalPrice)}\nCalculated price: ${formatCurrency(result.normalized.normalizedPrice, { maximumFractionDigits: 2 })} per ${result.normalized.comparisonUnit}`,
+        [
+          {
+            text: "OK",
+            onPress: () =>
+              router.replace({
+                pathname: "/",
+                params: {
+                  area: result.area.name,
+                  item: result.product.name,
+                },
+              }),
+          },
+        ],
+      );
+    } finally {
+      isSubmittingRef.current = false;
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -167,6 +216,7 @@ export default function ReportPriceScreen() {
                   <Pressable
                     key={category.id}
                     onPress={() => handleSelectCategory(category.id)}
+                    disabled={submitting}
                     style={[
                       styles.itemChip,
                       isSelected && styles.selectedItemChip,
@@ -194,6 +244,7 @@ export default function ReportPriceScreen() {
                   <Pressable
                     key={product.id}
                     onPress={() => handleSelectProduct(product)}
+                    disabled={submitting}
                     style={[
                       styles.itemChip,
                       isSelected && styles.selectedItemChip,
@@ -213,6 +264,20 @@ export default function ReportPriceScreen() {
             </View>
 
             <Text style={styles.label}>Shop Name</Text>
+            {shopsLoading ? (
+              <View style={styles.inlineStatus}>
+                <ActivityIndicator size="small" color={colors.secondary} />
+                <Text style={styles.inlineStatusText}>Loading shops...</Text>
+              </View>
+            ) : shopsError ? (
+              <View style={styles.shopErrorBox}>
+                <Text style={styles.shopErrorText}>{shopsError}</Text>
+                <Pressable style={styles.retryLink} onPress={loadShops}>
+                  <Text style={styles.retryLinkText}>Try again</Text>
+                </Pressable>
+              </View>
+            ) : null}
+
             <View style={styles.itemsContainer}>
               {areaShops.map((shopItem) => {
                 const shop = shopItem.name;
@@ -221,7 +286,13 @@ export default function ReportPriceScreen() {
                 return (
                   <Pressable
                     key={shopItem.id}
-                    onPress={() => setSelectedShop(shop)}
+                    onPress={() => {
+                      setSelectedShop(shop);
+                      if (submitError) {
+                        setSubmitError(null);
+                      }
+                    }}
+                    disabled={submitting}
                     style={[
                       styles.itemChip,
                       isSelected && styles.selectedItemChip,
@@ -240,7 +311,13 @@ export default function ReportPriceScreen() {
               })}
 
               <Pressable
-                onPress={() => setSelectedShop("Other Shop")}
+                onPress={() => {
+                  setSelectedShop("Other Shop");
+                  if (submitError) {
+                    setSubmitError(null);
+                  }
+                }}
+                disabled={submitting}
                 style={[
                   styles.itemChip,
                   isOtherShop && styles.selectedItemChip,
@@ -269,7 +346,13 @@ export default function ReportPriceScreen() {
                   placeholder="Enter new shop name"
                   placeholderTextColor={colors.muted}
                   value={newShopName}
-                  onChangeText={setNewShopName}
+                  onChangeText={(text) => {
+                    setNewShopName(text);
+                    if (submitError) {
+                      setSubmitError(null);
+                    }
+                  }}
+                  editable={!submitting}
                   autoCapitalize="words"
                 />
               </View>
@@ -283,7 +366,13 @@ export default function ReportPriceScreen() {
                 placeholder="e.g. 1 kg, 500 g, 1 litre"
                 placeholderTextColor={colors.muted}
                 value={quantity}
-                onChangeText={setQuantity}
+                onChangeText={(text) => {
+                  setQuantity(text);
+                  if (submitError) {
+                    setSubmitError(null);
+                  }
+                }}
+                editable={!submitting}
               />
             </View>
 
@@ -295,7 +384,13 @@ export default function ReportPriceScreen() {
                 placeholder="Enter price"
                 placeholderTextColor={colors.muted}
                 value={price}
-                onChangeText={setPrice}
+                onChangeText={(text) => {
+                  setPrice(text);
+                  if (submitError) {
+                    setSubmitError(null);
+                  }
+                }}
+                editable={!submitting}
                 keyboardType="decimal-pad"
               />
             </View>
@@ -310,9 +405,39 @@ export default function ReportPriceScreen() {
               </Text>
             )}
 
-            <Pressable style={styles.submitButton} onPress={handleSubmit}>
-              <Ionicons name="send-outline" size={19} color={colors.white} />
-              <Text style={styles.submitButtonText}>Send</Text>
+            {submitError ? (
+              <View style={styles.errorBanner}>
+                <Ionicons
+                  name="alert-circle-outline"
+                  size={18}
+                  color={colors.dangerText}
+                />
+                <View style={styles.errorBannerTextWrap}>
+                  <Text style={styles.errorBannerTitle}>Report not sent</Text>
+                  <Text style={styles.errorBannerBody}>{submitError}</Text>
+                </View>
+              </View>
+            ) : null}
+
+            <Pressable
+              style={[
+                styles.submitButton,
+                submitting && styles.submitButtonDisabled,
+              ]}
+              onPress={handleSubmit}
+              disabled={submitting}
+            >
+              {submitting ? (
+                <>
+                  <ActivityIndicator size="small" color={colors.white} />
+                  <Text style={styles.submitButtonText}>Sending...</Text>
+                </>
+              ) : (
+                <>
+                  <Ionicons name="send-outline" size={19} color={colors.white} />
+                  <Text style={styles.submitButtonText}>Send</Text>
+                </>
+              )}
             </Pressable>
 
             <Text style={styles.note}>
@@ -468,10 +593,70 @@ const styles = StyleSheet.create({
     gap: 10,
     marginTop: 28,
   },
+  submitButtonDisabled: {
+    opacity: 0.7,
+  },
   submitButtonText: {
     color: colors.white,
     fontSize: 15,
     fontWeight: "700",
+  },
+  inlineStatus: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginBottom: 10,
+  },
+  inlineStatusText: {
+    fontSize: 12,
+    color: colors.textSecondary,
+  },
+  shopErrorBox: {
+    backgroundColor: colors.dangerBg,
+    borderRadius: 9,
+    padding: 10,
+    marginBottom: 10,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  shopErrorText: {
+    flex: 1,
+    fontSize: 12,
+    color: colors.dangerText,
+  },
+  retryLink: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  retryLinkText: {
+    fontSize: 12,
+    fontWeight: "700",
+    color: colors.primary,
+  },
+  errorBanner: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 9,
+    backgroundColor: colors.dangerBg,
+    borderRadius: 9,
+    padding: 12,
+    marginTop: 18,
+  },
+  errorBannerTextWrap: {
+    flex: 1,
+  },
+  errorBannerTitle: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: colors.dangerText,
+  },
+  errorBannerBody: {
+    fontSize: 12,
+    color: colors.dangerText,
+    marginTop: 2,
+    lineHeight: 17,
   },
   note: {
     textAlign: "center",

@@ -5,6 +5,14 @@ export {
   isSessionExpired,
 } from './auth.js';
 export {
+  fetchShopsForArea,
+  findOrCreateShop,
+  getFriendlyReportErrorMessage,
+  resolveAreaRecord,
+  resolveProductRecord,
+  submitPriceReport,
+} from './priceReports.js';
+export {
   getSupabaseConfigError,
   isSupabaseConfigured,
   requireSupabaseClient,
