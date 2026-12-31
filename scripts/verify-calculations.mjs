@@ -2,6 +2,11 @@ import assert from 'node:assert/strict';
 
 import { buildDemoReports, getAreaByName, getProductByName } from '../src/data/index.js';
 import {
+  fetchHomePriceData,
+  fetchItemPriceData,
+  mapDbReportToCalculationReport,
+} from '../src/lib/priceQueries.js';
+import {
   calculateMedian,
   calculateUsualPrice,
   calculateWeightedMedian,
@@ -236,6 +241,109 @@ assert.equal(
   modelTownAtta.shops.some((s) => s.name === 'Al Madina Store'),
   false
 );
+
+const mockCategories = [
+  { id: 'c-sugar', slug: 'sugar-gur-and-sweeteners', name: 'Sugar, Gur & Sweeteners', description: '', icon: 'spoon-sugar' },
+];
+const mockAreas = [
+  { id: 'a-jt', slug: 'johar-town', name: 'Johar Town' },
+  { id: 'a-mt', slug: 'model-town', name: 'Model Town' },
+];
+const mockProducts = [
+  { id: 'p-zero', slug: 'gur-jaggery', category_id: 'c-sugar', name: 'Gur (Jaggery)', unit: '1 kg', comparison_unit: 'kg' },
+  { id: 'p-two', slug: 'shakkar-brown-sugar', category_id: 'c-sugar', name: 'Shakkar (Brown Sugar)', unit: '1 kg', comparison_unit: 'kg' },
+  { id: 'p-sugar', slug: 'white-sugar-cheeni', category_id: 'c-sugar', name: 'White Sugar (Cheeni)', unit: '1 kg', comparison_unit: 'kg' },
+];
+const mockDbReports = [
+  { id: 'd1', product_id: 'p-two', area_id: 'a-jt', shop_id: 's1', quantity: 1, quantity_unit: 'kg', original_price: 220, normalized_price: 220, comparison_unit: 'kg', is_approved: true, created_at: daysAgo(1), shops: { id: 's1', name: 'Shop One' } },
+  { id: 'd2', product_id: 'p-two', area_id: 'a-jt', shop_id: 's2', quantity: 1, quantity_unit: 'kg', original_price: 230, normalized_price: 230, comparison_unit: 'kg', is_approved: true, created_at: daysAgo(2), shops: { id: 's2', name: 'Shop Two' } },
+  { id: 'd3', product_id: 'p-sugar', area_id: 'a-jt', shop_id: 's1', quantity: 1, quantity_unit: 'kg', original_price: 170, normalized_price: 170, comparison_unit: 'kg', is_approved: true, created_at: daysAgo(1), shops: { id: 's1', name: 'Shop One' } },
+  { id: 'd4', product_id: 'p-sugar', area_id: 'a-jt', shop_id: 's2', quantity: 1, quantity_unit: 'kg', original_price: 176, normalized_price: 176, comparison_unit: 'kg', is_approved: true, created_at: daysAgo(2), shops: { id: 's2', name: 'Shop Two' } },
+  { id: 'd5', product_id: 'p-sugar', area_id: 'a-jt', shop_id: 's3', quantity: 1, quantity_unit: 'kg', original_price: 180, normalized_price: 180, comparison_unit: 'kg', is_approved: true, created_at: daysAgo(3), shops: { id: 's3', name: 'Shop Three' } },
+  { id: 'd6', product_id: 'p-sugar', area_id: 'a-jt', shop_id: 's4', quantity: 1, quantity_unit: 'kg', original_price: 150, normalized_price: 150, comparison_unit: 'kg', is_approved: true, created_at: daysAgo(45), shops: { id: 's4', name: 'Old Shop' } },
+  { id: 'd7', product_id: 'p-sugar', area_id: 'a-jt', shop_id: 's1', quantity: 1, quantity_unit: 'kg', original_price: 1900, normalized_price: 1900, comparison_unit: 'kg', is_approved: true, created_at: daysAgo(1), shops: { id: 's1', name: 'Shop One' } },
+  { id: 'd8', product_id: 'p-sugar', area_id: 'a-jt', shop_id: 's2', quantity: 1, quantity_unit: 'kg', original_price: 99, normalized_price: 99, comparison_unit: 'kg', is_approved: false, created_at: daysAgo(1), shops: { id: 's2', name: 'Shop Two' } },
+  { id: 'd9', product_id: 'p-sugar', area_id: 'a-mt', shop_id: 's9', quantity: 1, quantity_unit: 'kg', original_price: 250, normalized_price: 250, comparison_unit: 'kg', is_approved: true, created_at: daysAgo(1), shops: { id: 's9', name: 'Model Town Shop' } },
+];
+
+const createMockSupabaseClient = (rows) => ({
+  from: (table) => {
+    const filters = [];
+    const applyFilters = (items) =>
+      items.filter((item) =>
+        filters.every(([type, field, value]) => {
+          if (type === 'eq') return item[field] === value;
+          if (type === 'in') return value.includes(item[field]);
+          return true;
+        })
+      );
+    const getData = () => {
+      if (table === 'categories') return applyFilters(mockCategories);
+      if (table === 'areas') return applyFilters(mockAreas);
+      if (table === 'products') return applyFilters(mockProducts);
+      if (table === 'price_reports') return applyFilters(rows);
+      return [];
+    };
+    const chain = {
+      select: () => chain,
+      eq: (field, value) => {
+        filters.push(['eq', field, value]);
+        return chain;
+      },
+      in: (field, value) => {
+        filters.push(['in', field, value]);
+        return chain;
+      },
+      order: async () => ({ data: getData(), error: null }),
+      maybeSingle: async () => ({ data: getData()[0] || null, error: null }),
+    };
+    return chain;
+  },
+});
+
+const mappedUnapproved = mapDbReportToCalculationReport(mockDbReports[7]);
+assert.equal(mappedUnapproved.isApproved, false);
+assert.equal(
+  calculateUsualPrice([mappedUnapproved], { now: fixedNow }).totalReportCount,
+  0
+);
+
+const mockSupabase = createMockSupabaseClient(mockDbReports);
+const integrationHome = await fetchHomePriceData(mockSupabase, {
+  areaName: 'Johar Town',
+  featuredProductNames: ['Gur (Jaggery)', 'Shakkar (Brown Sugar)', 'White Sugar (Cheeni)'],
+  now: fixedNow,
+});
+assert.equal(integrationHome.ok, true);
+
+const zeroHome = integrationHome.featuredSummaries.find((s) => s.product.name === 'Gur (Jaggery)').summary;
+assert.equal(zeroHome.validReportCount, 0);
+assert.equal(zeroHome.hasEnoughReports, false);
+
+const twoHome = integrationHome.featuredSummaries.find((s) => s.product.name === 'Shakkar (Brown Sugar)').summary;
+assert.equal(twoHome.validReportCount, 2);
+assert.equal(twoHome.hasEnoughReports, false);
+
+const sugarHomeIntegration = integrationHome.featuredSummaries.find((s) => s.product.name === 'White Sugar (Cheeni)').summary;
+const sugarItemIntegration = await fetchItemPriceData(mockSupabase, {
+  areaName: 'Johar Town',
+  productIdentifier: 'White Sugar (Cheeni)',
+  now: fixedNow,
+});
+assert.equal(sugarItemIntegration.ok, true);
+assert.equal(sugarHomeIntegration.usualPrice, sugarItemIntegration.summary.usualPrice);
+assert.equal(sugarHomeIntegration.validReportCount, sugarItemIntegration.summary.validReportCount);
+assert.equal(sugarItemIntegration.summary.hasEnoughReports, true);
+assert.equal(sugarItemIntegration.summary.excludedOutlierCount, 2);
+assert.equal(sugarItemIntegration.summary.validReportCount, 3);
+assert.equal(sugarItemIntegration.summary.usualPrice, 176);
+assert.equal(
+  sugarItemIntegration.summary.shops.some((s) => s.name === 'Model Town Shop'),
+  false
+);
+assert.equal(sugarItemIntegration.summary.shops[0].price, 170);
+assert.equal(sugarItemIntegration.summary.shops[1].price, 176);
+assert.equal(sugarItemIntegration.summary.shops[2].price, 180);
 
 console.log('ALL_CALCULATION_CHECKS_PASSED');
 console.log('Johar Town Atta:', {

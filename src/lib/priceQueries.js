@@ -39,6 +39,7 @@ export function mapDbReportToCalculationReport(row) {
     originalPrice: Number(row.original_price),
     normalizedPrice: Number(row.normalized_price),
     comparisonUnit: row.comparison_unit,
+    isApproved: row.is_approved !== false,
     createdAt: row.created_at,
     isDemo: false,
   };
@@ -161,7 +162,7 @@ export async function fetchAreaReports(
   let query = client
     .from('price_reports')
     .select(
-      'id, product_id, area_id, shop_id, submitted_by, quantity, quantity_unit, original_price, normalized_price, comparison_unit, created_at, shops(id, name)'
+      'id, product_id, area_id, shop_id, submitted_by, quantity, quantity_unit, original_price, normalized_price, comparison_unit, is_approved, created_at, shops(id, name)'
     )
     .eq('area_id', areaId)
     .eq('is_approved', true);

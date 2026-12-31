@@ -76,6 +76,7 @@ export default function ItemPricesScreen() {
   const priceSummary = itemData?.summary || null;
   const sortedShops = priceSummary?.shops || [];
   const reportCount = priceSummary?.validReportCount || 0;
+  const excludedOutlierCount = priceSummary?.excludedOutlierCount || 0;
   const usualPrice = priceSummary?.usualPrice ?? null;
   const hasEnoughReports = Boolean(priceSummary?.hasEnoughReports);
 
@@ -190,6 +191,13 @@ export default function ItemPricesScreen() {
                     Based on {reportCount} report{reportCount === 1 ? '' : 's'}
                   </Text>
                 </View>
+
+                {excludedOutlierCount > 0 && (
+                  <Text style={styles.outlierNote}>
+                    {excludedOutlierCount} extreme price
+                    {excludedOutlierCount === 1 ? '' : 's'} left out
+                  </Text>
+                )}
               </View>
 
               <View style={styles.shopSection}>
@@ -404,6 +412,11 @@ const styles = StyleSheet.create({
   reportCountText: {
     fontSize: 11,
     color: colors.textSecondary,
+  },
+  outlierNote: {
+    fontSize: 11,
+    color: colors.textSecondary,
+    marginTop: 6,
   },
   shopSection: {
     width: '100%',

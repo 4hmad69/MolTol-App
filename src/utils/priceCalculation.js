@@ -100,6 +100,9 @@ export function filterValidReports(reports, { areaId, productId } = {}) {
     if (!report) {
       return false;
     }
+    if (report.isApproved === false) {
+      return false;
+    }
     if (areaId && report.areaId !== areaId) {
       return false;
     }
