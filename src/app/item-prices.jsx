@@ -1,9 +1,9 @@
-
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -13,7 +13,15 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { Colors, MaxContentWidth, Spacing } from '@/constants/theme';
+import SearchBar from '@/components/SearchBar';
+import { EmptyState, ErrorState, LoadingState } from '@/components/StateCard';
+import {
+  Colors,
+  MaxContentWidth,
+  Radii,
+  Shadows,
+  Spacing,
+} from '@/constants/theme';
 import { defaultArea, defaultProduct, getSingleParam } from '@/data';
 import { fetchItemPriceData, supabase } from '@/lib';
 import { formatCurrency } from '@/utils';
@@ -28,6 +36,7 @@ export default function ItemPricesScreen() {
   const areaParam = getSingleParam(area, defaultArea.name);
 
   const [itemData, setItemData] = useState(null);
+  const [shopQuery, setShopQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [errorMessage, setErrorMessage] = useState(null);
@@ -93,11 +102,25 @@ export default function ItemPricesScreen() {
   const unitLabel = product ? `1 ${product.comparisonUnit}` : '';
 
   const priceSummary = itemData?.summary || null;
-  const sortedShops = priceSummary?.shops || [];
+  const sortedShops = useMemo(() => priceSummary?.shops || [], [priceSummary]);
   const reportCount = priceSummary?.validReportCount || 0;
   const excludedOutlierCount = priceSummary?.excludedOutlierCount || 0;
   const usualPrice = priceSummary?.usualPrice ?? null;
   const hasEnoughReports = Boolean(priceSummary?.hasEnoughReports);
+
+  // Highlight cheapest shop only when valid comparison data exists (>= 2 shops and enough reports).
+  const canHighlightCheapest = hasEnoughReports && sortedShops.length >= 2;
+  const cheapestPrice = canHighlightCheapest ? sortedShops[0].price : null;
+
+  const normalizedShopQuery = shopQuery.trim().toLowerCase();
+  const visibleShops = useMemo(() => {
+    if (!normalizedShopQuery) {
+      return sortedShops;
+    }
+    return sortedShops.filter((shop) =>
+      shop.name.toLowerCase().includes(normalizedShopQuery)
+    );
+  }, [normalizedShopQuery, sortedShops]);
 
   const formatPrice = (price) => formatCurrency(price);
 
@@ -115,192 +138,307 @@ export default function ItemPricesScreen() {
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
-      <View style={styles.container}>
-        <View style={styles.header}>
-          <Pressable style={styles.backButton} onPress={() => router.back()}>
-            <Ionicons name="arrow-back" size={23} color={colors.primary} />
-          </Pressable>
+      <KeyboardAvoidingView
+        style={styles.keyboardView}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <View style={styles.container}>
+          <View style={styles.headerOuter}>
+            <View style={styles.headerInner}>
+              <Pressable
+                style={({ pressed }) => [
+                  styles.backButton,
+                  pressed && styles.pressed,
+                ]}
+                onPress={() => router.back()}
+                accessibilityRole="button"
+                accessibilityLabel="Go back"
+              >
+                <Ionicons name="arrow-back" size={21} color={colors.primary} />
+              </Pressable>
 
-          <Text style={styles.headerTitle}>Item Prices</Text>
+              <Text style={styles.headerTitle} numberOfLines={1}>
+                Item Prices
+              </Text>
 
-          <View style={styles.headerSpacer} />
-        </View>
-
-        <ScrollView
-          style={styles.scrollView}
-          contentContainerStyle={styles.content}
-          showsVerticalScrollIndicator={false}
-          refreshControl={
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={() => loadItemPrices({ isRefresh: true })}
-              tintColor={colors.secondary}
-              colors={[colors.secondary]}
-            />
-          }
-        >
-          {loading ? (
-            <View style={styles.stateContainer}>
-              <ActivityIndicator size="large" color={colors.secondary} />
-              <Text style={styles.stateText}>Loading prices</Text>
+              <View style={styles.headerSpacer} />
             </View>
-          ) : errorMessage ? (
-            <View style={styles.errorCard}>
-              <Ionicons
-                name="cloud-offline-outline"
-                size={28}
-                color={colors.dangerText}
+          </View>
+
+          <ScrollView
+            style={styles.scrollView}
+            contentContainerStyle={styles.content}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+            refreshControl={
+              <RefreshControl
+                refreshing={refreshing}
+                onRefresh={() => loadItemPrices({ isRefresh: true })}
+                tintColor={colors.secondary}
+                colors={[colors.secondary]}
               />
-              <Text style={styles.errorTitle}>{errorMessage}</Text>
-              <Pressable
-                style={styles.retryButton}
-                onPress={() => loadItemPrices()}
-              >
-                <Text style={styles.retryButtonText}>Try again</Text>
-              </Pressable>
-            </View>
-          ) : (
-            <>
-              <View style={styles.productHeading}>
-                <View style={styles.productIcon}>
-                  <Ionicons
-                    name="basket-outline"
-                    size={30}
-                    color={colors.secondary}
-                  />
-                </View>
+            }
+          >
+            {loading ? (
+              <LoadingState message="Loading prices" />
+            ) : errorMessage ? (
+              <ErrorState
+                title={errorMessage}
+                onRetry={() => loadItemPrices()}
+                retryLabel="Try again"
+              />
+            ) : (
+              <View style={styles.bodyWrapper}>
+                <View style={[styles.productCard, Shadows?.card]}>
+                  <View style={styles.productIconBox}>
+                    <Ionicons
+                      name="basket-outline"
+                      size={28}
+                      color={colors.secondary}
+                    />
+                  </View>
 
-                <Text style={styles.productName}>{productName}</Text>
-
-                <Text style={styles.productUnit}>Price per {unitLabel}</Text>
-
-                <View style={styles.areaBadge}>
-                  <Ionicons
-                    name="location-outline"
-                    size={15}
-                    color={colors.secondary}
-                  />
-                  <Text style={styles.areaBadgeText}>{currentAreaName}</Text>
-                </View>
-              </View>
-
-              <View style={styles.usualPriceCard}>
-                <Text style={styles.usualPriceLabel}>Usual Price</Text>
-
-                {hasEnoughReports ? (
-                  <>
-                    <Text style={styles.usualPrice}>
-                      {formatPrice(usualPrice)}
+                  <View style={styles.productCopy}>
+                    <Text style={styles.productName}>{productName}</Text>
+                    <Text style={styles.productUnit}>
+                      Compared per {unitLabel}
+                      {product?.unit ? ` · Pack: ${product.unit}` : ''}
                     </Text>
-                    <Text style={styles.usualPriceUnit}>per {unitLabel}</Text>
-                  </>
-                ) : (
-                  <Text style={styles.notEnoughText}>
-                    Not enough reports yet
-                  </Text>
-                )}
-
-                <View style={styles.reportCountRow}>
-                  <Ionicons
-                    name="document-text-outline"
-                    size={16}
-                    color={colors.textSecondary}
-                  />
-                  <Text style={styles.reportCountText}>
-                    Based on {reportCount} report{reportCount === 1 ? '' : 's'}
-                  </Text>
-                </View>
-
-                {excludedOutlierCount > 0 && (
-                  <Text style={styles.outlierNote}>
-                    {excludedOutlierCount} extreme price
-                    {excludedOutlierCount === 1 ? '' : 's'} left out
-                  </Text>
-                )}
-              </View>
-
-              <View style={styles.shopSection}>
-                <View style={styles.sectionHeading}>
-                  <View>
-                    <Text style={styles.sectionTitle}>Compare Shops</Text>
-                    <Text style={styles.sectionSubtitle}>
-                      Latest prices, cheapest first
-                    </Text>
+                    <View style={styles.areaBadge}>
+                      <Ionicons
+                        name="location"
+                        size={13}
+                        color={colors.secondary}
+                      />
+                      <Text style={styles.areaBadgeText}>
+                        {currentAreaName}
+                      </Text>
+                    </View>
                   </View>
                 </View>
 
-                {sortedShops.length > 0 ? (
-                  sortedShops.map((shop) => {
-                    const flagged = isAboveUsualPrice(shop);
-
-                    return (
-                      <View key={shop.id || shop.name} style={styles.shopCard}>
-                        <View style={styles.shopTop}>
-                          <View style={styles.shopIcon}>
-                            <Ionicons
-                              name="storefront-outline"
-                              size={23}
-                              color={colors.secondary}
-                            />
-                          </View>
-
-                          <View style={styles.shopDetails}>
-                            <Text style={styles.shopName}>{shop.name}</Text>
-                            <Text style={styles.shopReportCount}>
-                              {shop.recentReports} recent report
-                              {shop.recentReports === 1 ? '' : 's'}
-                            </Text>
-                          </View>
-
-                          <View style={styles.shopPriceContainer}>
-                            <Text style={styles.shopPrice}>
-                              {formatPrice(shop.price)}
-                            </Text>
-                            <Text style={styles.shopPriceUnit}>
-                              per {unitLabel}
-                            </Text>
-                          </View>
-                        </View>
-
-                        {flagged && (
-                          <View style={styles.warningLabel}>
-                            <Ionicons
-                              name="alert-circle-outline"
-                              size={15}
-                              color={colors.dangerText}
-                            />
-                            <Text style={styles.warningText}>
-                              Above usual price
-                            </Text>
-                          </View>
-                        )}
-                      </View>
-                    );
-                  })
-                ) : (
-                  <View style={styles.emptyState}>
-                    <Text style={styles.emptyTitle}>
-                      No reports yet for this item in this area
-                    </Text>
+                <View style={[styles.usualPriceCard, Shadows?.card]}>
+                  <View style={styles.usualPriceTopRow}>
+                    <Text style={styles.usualPriceLabel}>Usual Price</Text>
+                    <View style={styles.reportCountPill}>
+                      <Ionicons
+                        name="document-text-outline"
+                        size={13}
+                        color={colors.secondary}
+                      />
+                      <Text style={styles.reportCountPillText}>
+                        {reportCount} report{reportCount === 1 ? '' : 's'}
+                      </Text>
+                    </View>
                   </View>
-                )}
-              </View>
 
-              <Pressable
-                style={styles.reportButton}
-                onPress={handleReportPrice}
-              >
-                <Ionicons
-                  name="add-circle-outline"
-                  size={20}
-                  color={colors.white}
-                />
-                <Text style={styles.reportButtonText}>Report a Price</Text>
-              </Pressable>
-            </>
-          )}
-        </ScrollView>
-      </View>
+                  {hasEnoughReports ? (
+                    <View style={styles.usualPriceValueRow}>
+                      <Text style={styles.usualPriceValue}>
+                        {formatPrice(usualPrice)}
+                      </Text>
+                      <Text style={styles.usualPriceUnit}>
+                        per {unitLabel}
+                      </Text>
+                    </View>
+                  ) : (
+                    <View style={styles.notEnoughBox}>
+                      <Text style={styles.notEnoughTitle}>
+                        Not enough reports yet
+                      </Text>
+                      <Text style={styles.notEnoughSubtitle}>
+                        At least 3 valid reports are needed to calculate a usual
+                        price.
+                      </Text>
+                    </View>
+                  )}
+
+                  {excludedOutlierCount > 0 ? (
+                    <View style={styles.outlierPill}>
+                      <Ionicons
+                        name="shield-checkmark-outline"
+                        size={13}
+                        color={colors.secondary}
+                      />
+                      <Text style={styles.outlierNote}>
+                        {excludedOutlierCount} extreme price
+                        {excludedOutlierCount === 1 ? '' : 's'} left out
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
+
+                <View style={styles.shopSection}>
+                  <View style={styles.sectionHeaderRow}>
+                    <View style={styles.sectionHeaderCopy}>
+                      <Text style={styles.sectionTitle}>Compare Shops</Text>
+                      <Text style={styles.sectionSubtitle}>
+                        Latest approved prices, cheapest first
+                      </Text>
+                    </View>
+
+                    {normalizedShopQuery ? (
+                      <Pressable
+                        onPress={() => setShopQuery('')}
+                        style={({ pressed }) => [
+                          styles.resetChip,
+                          pressed && styles.pressed,
+                        ]}
+                        hitSlop={6}
+                      >
+                        <Ionicons
+                          name="close-outline"
+                          size={14}
+                          color={colors.primary}
+                        />
+                        <Text style={styles.resetChipText}>Reset</Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+
+                  {sortedShops.length > 0 ? (
+                    <SearchBar
+                      value={shopQuery}
+                      onChangeText={setShopQuery}
+                      placeholder="Search shop name..."
+                      accessibilityLabel="Search shops"
+                      style={styles.shopSearchBar}
+                    />
+                  ) : null}
+
+                  {sortedShops.length === 0 ? (
+                    <EmptyState
+                      icon="storefront-outline"
+                      title="No reports yet for this item in this area"
+                      description="Be the first shopper to share a local price here."
+                    />
+                  ) : visibleShops.length === 0 ? (
+                    <EmptyState
+                      icon="search-outline"
+                      title="No matching shops"
+                      description={`No shop matches "${shopQuery.trim()}" in ${currentAreaName}.`}
+                      actionLabel="Clear search"
+                      onAction={() => setShopQuery('')}
+                    />
+                  ) : (
+                    <View style={styles.shopList}>
+                      {visibleShops.map((shop) => {
+                        const flagged = isAboveUsualPrice(shop);
+                        const isCheapest =
+                          canHighlightCheapest &&
+                          shop.price === cheapestPrice &&
+                          !flagged;
+
+                        return (
+                          <View
+                            key={shop.id || shop.name}
+                            style={[
+                              styles.shopCard,
+                              Shadows?.card,
+                              isCheapest && styles.shopCardCheapest,
+                              flagged && styles.shopCardFlagged,
+                            ]}
+                          >
+                            <View style={styles.shopTop}>
+                              <View
+                                style={[
+                                  styles.shopIconBox,
+                                  isCheapest && styles.shopIconBoxCheapest,
+                                ]}
+                              >
+                                <Ionicons
+                                  name="storefront-outline"
+                                  size={21}
+                                  color={
+                                    isCheapest
+                                      ? colors.white
+                                      : colors.secondary
+                                  }
+                                />
+                              </View>
+
+                              <View style={styles.shopDetails}>
+                                <Text style={styles.shopName} numberOfLines={2}>
+                                  {shop.name}
+                                </Text>
+                                <Text style={styles.shopReportCount}>
+                                  {shop.recentReports} recent report
+                                  {shop.recentReports === 1 ? '' : 's'}
+                                </Text>
+                              </View>
+
+                              <View style={styles.shopPriceCol}>
+                                <Text
+                                  style={[
+                                    styles.shopPrice,
+                                    isCheapest && styles.shopPriceCheapest,
+                                  ]}
+                                >
+                                  {formatPrice(shop.price)}
+                                </Text>
+                                <Text style={styles.shopPriceUnit}>
+                                  per {unitLabel}
+                                </Text>
+                              </View>
+                            </View>
+
+                            {isCheapest || flagged ? (
+                              <View style={styles.badgeRow}>
+                                {isCheapest ? (
+                                  <View style={styles.cheapestBadge}>
+                                    <Ionicons
+                                      name="checkmark-circle-outline"
+                                      size={14}
+                                      color={colors.successText}
+                                    />
+                                    <Text style={styles.cheapestBadgeText}>
+                                      Cheapest
+                                    </Text>
+                                  </View>
+                                ) : null}
+
+                                {flagged ? (
+                                  <View style={styles.warningBadge}>
+                                    <Ionicons
+                                      name="alert-circle-outline"
+                                      size={14}
+                                      color={colors.dangerText}
+                                    />
+                                    <Text style={styles.warningBadgeText}>
+                                      Above usual price
+                                    </Text>
+                                  </View>
+                                ) : null}
+                              </View>
+                            ) : null}
+                          </View>
+                        );
+                      })}
+                    </View>
+                  )}
+                </View>
+
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.reportButton,
+                    Shadows?.card,
+                    pressed && styles.pressed,
+                  ]}
+                  onPress={handleReportPrice}
+                  accessibilityRole="button"
+                >
+                  <Ionicons
+                    name="add-circle-outline"
+                    size={20}
+                    color={colors.white}
+                  />
+                  <Text style={styles.reportButtonText}>Report a Price</Text>
+                </Pressable>
+              </View>
+            )}
+          </ScrollView>
+        </View>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
@@ -310,23 +448,34 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.background,
   },
+  keyboardView: {
+    flex: 1,
+  },
   container: {
     flex: 1,
-    alignItems: 'stretch',
   },
-  header: {
+  headerOuter: {
+    width: '100%',
+    backgroundColor: colors.white,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+    alignItems: 'center',
+  },
+  headerInner: {
+    width: '100%',
+    maxWidth: MaxContentWidth,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: Spacing.four,
-    paddingVertical: Spacing.three,
-    backgroundColor: colors.white,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: 13,
+    gap: 12,
   },
   backButton: {
     width: 40,
     height: 40,
-    borderRadius: 11,
-    backgroundColor: colors.lightBlue,
+    borderRadius: 12,
+    backgroundColor: colors.lightGreen,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -344,45 +493,57 @@ const styles = StyleSheet.create({
   },
   content: {
     alignItems: 'center',
-    paddingHorizontal: Spacing.four,
-    paddingTop: Spacing.four,
+    paddingHorizontal: Spacing.three,
+    paddingTop: Spacing.three,
     paddingBottom: Spacing.five,
   },
-  productHeading: {
+  bodyWrapper: {
     width: '100%',
     maxWidth: MaxContentWidth,
-    alignItems: 'center',
-    marginBottom: Spacing.four,
+    gap: 14,
   },
-  productIcon: {
-    width: 65,
-    height: 65,
-    borderRadius: 19,
-    backgroundColor: colors.lightBlue,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 12,
-  },
-  productName: {
-    fontSize: 23,
-    fontWeight: '800',
-    color: colors.primary,
-    textAlign: 'center',
-  },
-  productUnit: {
-    fontSize: 13,
-    color: colors.textSecondary,
-    marginTop: 5,
-  },
-  areaBadge: {
+  productCard: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    backgroundColor: colors.lightBlue,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 20,
-    marginTop: 12,
+    gap: 14,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: Radii.lg,
+    padding: 15,
+  },
+  productIconBox: {
+    width: 58,
+    height: 58,
+    borderRadius: 16,
+    backgroundColor: colors.lightGreen,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  productCopy: {
+    flex: 1,
+    gap: 4,
+  },
+  productName: {
+    fontSize: 19,
+    fontWeight: '800',
+    color: colors.primary,
+    lineHeight: 24,
+  },
+  productUnit: {
+    fontSize: 12,
+    color: colors.muted,
+  },
+  areaBadge: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: colors.lightGreen,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: Radii.pill,
+    marginTop: 4,
   },
   areaBadgeText: {
     fontSize: 11,
@@ -390,208 +551,242 @@ const styles = StyleSheet.create({
     color: colors.secondary,
   },
   usualPriceCard: {
-    width: '100%',
-    maxWidth: MaxContentWidth,
     backgroundColor: colors.white,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: 14,
-    padding: Spacing.four,
-    alignItems: 'center',
+    borderRadius: Radii.lg,
+    padding: 16,
+    gap: 10,
   },
-  usualPriceLabel: {
-    fontSize: 14,
-    fontWeight: '700',
-    color: colors.primary,
-  },
-  usualPrice: {
-    fontSize: 32,
-    fontWeight: '800',
-    color: colors.secondary,
-    marginTop: 10,
-  },
-  usualPriceUnit: {
-    fontSize: 11,
-    color: colors.textSecondary,
-    marginTop: 3,
-  },
-  notEnoughText: {
-    fontSize: 17,
-    fontWeight: '700',
-    color: colors.muted,
-    textAlign: 'center',
-    marginTop: 17,
-  },
-  reportCountRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginTop: 15,
-  },
-  reportCountText: {
-    fontSize: 11,
-    color: colors.textSecondary,
-  },
-  outlierNote: {
-    fontSize: 11,
-    color: colors.textSecondary,
-    marginTop: 6,
-  },
-  shopSection: {
-    width: '100%',
-    maxWidth: MaxContentWidth,
-    marginTop: Spacing.four,
-  },
-  sectionHeading: {
+  usualPriceTopRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: Spacing.three,
+    gap: 10,
+  },
+  usualPriceLabel: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: colors.primary,
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
+  reportCountPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: colors.background,
+    borderRadius: Radii.pill,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+  },
+  reportCountPillText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.secondary,
+  },
+  usualPriceValueRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 8,
+    paddingVertical: 2,
+  },
+  usualPriceValue: {
+    fontSize: 32,
+    fontWeight: '800',
+    color: colors.primary,
+    letterSpacing: -0.6,
+  },
+  usualPriceUnit: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.muted,
+  },
+  notEnoughBox: {
+    backgroundColor: colors.background,
+    borderRadius: Radii.md,
+    padding: 12,
+    gap: 3,
+  },
+  notEnoughTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: colors.primary,
+  },
+  notEnoughSubtitle: {
+    fontSize: 12,
+    color: colors.muted,
+    lineHeight: 17,
+  },
+  outlierPill: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: colors.lightGreen,
+    borderRadius: Radii.pill,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  outlierNote: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.secondary,
+  },
+  shopSection: {
+    gap: 11,
+    marginTop: 4,
+  },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  sectionHeaderCopy: {
+    flex: 1,
   },
   sectionTitle: {
-    fontSize: 20,
+    fontSize: 18,
     fontWeight: '800',
     color: colors.primary,
   },
   sectionSubtitle: {
     fontSize: 12,
-    color: colors.textSecondary,
-    marginTop: 4,
+    color: colors.muted,
+    marginTop: 2,
+  },
+  resetChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: colors.lightGreen,
+    borderRadius: Radii.pill,
+    paddingVertical: 5,
+    paddingHorizontal: 10,
+  },
+  resetChipText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.primary,
+  },
+  shopSearchBar: {
+    marginBottom: 2,
+  },
+  shopList: {
+    gap: 10,
   },
   shopCard: {
     backgroundColor: colors.white,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: 12,
+    borderRadius: Radii.lg,
     padding: 14,
-    marginBottom: 11,
+  },
+  shopCardCheapest: {
+    borderColor: colors.secondary,
+    borderWidth: 1.5,
+  },
+  shopCardFlagged: {
+    borderColor: '#E5B4AE',
   },
   shopTop: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 11,
   },
-  shopIcon: {
-    width: 43,
-    height: 43,
-    borderRadius: 11,
-    backgroundColor: colors.lightBlue,
+  shopIconBox: {
+    width: 42,
+    height: 42,
+    borderRadius: 12,
+    backgroundColor: colors.lightGreen,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 10,
+  },
+  shopIconBoxCheapest: {
+    backgroundColor: colors.secondary,
   },
   shopDetails: {
     flex: 1,
   },
   shopName: {
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '700',
     color: colors.primary,
+    lineHeight: 19,
   },
   shopReportCount: {
-    fontSize: 10,
-    color: colors.textSecondary,
-    marginTop: 5,
+    fontSize: 11,
+    color: colors.muted,
+    marginTop: 3,
   },
-  shopPriceContainer: {
+  shopPriceCol: {
     alignItems: 'flex-end',
-    marginLeft: 5,
   },
   shopPrice: {
-    fontSize: 15,
+    fontSize: 17,
     fontWeight: '800',
     color: colors.secondary,
   },
+  shopPriceCheapest: {
+    color: colors.primary,
+  },
   shopPriceUnit: {
     fontSize: 10,
-    color: colors.textSecondary,
-    marginTop: 4,
+    color: colors.muted,
+    marginTop: 2,
   },
-  warningLabel: {
-    alignSelf: 'flex-start',
+  badgeRow: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: colors.dangerBg,
-    paddingHorizontal: 9,
-    paddingVertical: 6,
-    borderRadius: 6,
+    flexWrap: 'wrap',
+    gap: 8,
     marginTop: 11,
   },
-  warningText: {
-    color: colors.dangerText,
-    fontSize: 10,
+  cheapestBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: colors.successBg,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: Radii.sm,
+  },
+  cheapestBadgeText: {
+    color: colors.successText,
+    fontSize: 11,
     fontWeight: '700',
   },
-  emptyState: {
-    backgroundColor: colors.white,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 12,
-    padding: Spacing.four,
+  warningBadge: {
+    flexDirection: 'row',
     alignItems: 'center',
+    gap: 4,
+    backgroundColor: colors.dangerBg,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: Radii.sm,
   },
-  emptyTitle: {
-    fontSize: 13,
-    color: colors.textSecondary,
-    textAlign: 'center',
+  warningBadgeText: {
+    color: colors.dangerText,
+    fontSize: 11,
+    fontWeight: '700',
   },
   reportButton: {
     width: '100%',
-    maxWidth: MaxContentWidth,
-    backgroundColor: colors.secondary,
-    borderRadius: 9,
-    minHeight: 49,
+    backgroundColor: colors.primary,
+    borderRadius: Radii.md,
+    minHeight: 50,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 9,
-    marginTop: Spacing.four,
+    gap: 8,
+    marginTop: 6,
   },
   reportButtonText: {
     fontSize: 14,
     fontWeight: '700',
     color: colors.white,
   },
-  stateContainer: {
-    width: '100%',
-    maxWidth: MaxContentWidth,
-    paddingVertical: Spacing.six,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 12,
-  },
-  stateText: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: colors.textSecondary,
-  },
-  errorCard: {
-    width: '100%',
-    maxWidth: MaxContentWidth,
-    backgroundColor: colors.white,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 12,
-    padding: Spacing.four,
-    alignItems: 'center',
-    gap: 12,
-    marginTop: Spacing.three,
-  },
-  errorTitle: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: colors.dangerText,
-    textAlign: 'center',
-  },
-  retryButton: {
-    backgroundColor: colors.secondary,
-    borderRadius: 9,
-    paddingVertical: 11,
-    paddingHorizontal: 22,
-  },
-  retryButtonText: {
-    color: colors.white,
-    fontSize: 13,
-    fontWeight: '700',
+  pressed: {
+    opacity: 0.86,
   },
 });

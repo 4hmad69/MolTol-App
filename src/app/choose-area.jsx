@@ -1,9 +1,9 @@
-
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -12,7 +12,15 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { Colors, MaxContentWidth, Spacing } from '@/constants/theme';
+import SearchBar from '@/components/SearchBar';
+import { EmptyState, ErrorState, LoadingState } from '@/components/StateCard';
+import {
+  Colors,
+  MaxContentWidth,
+  Radii,
+  Shadows,
+  Spacing,
+} from '@/constants/theme';
 import { defaultArea, getSingleParam } from '@/data';
 import { fetchAreas, supabase } from '@/lib';
 
@@ -23,6 +31,7 @@ export default function ChooseAreaScreen() {
   const { area } = useLocalSearchParams();
   const initialArea = getSingleParam(area, defaultArea.name);
   const [selectedArea, setSelectedArea] = useState(initialArea);
+  const [searchQuery, setSearchQuery] = useState('');
   const [areas, setAreas] = useState([]);
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState(null);
@@ -76,6 +85,17 @@ export default function ChooseAreaScreen() {
     loadAreas();
   }, [loadAreas]);
 
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+
+  const filteredAreas = useMemo(() => {
+    if (!normalizedQuery) {
+      return areas;
+    }
+    return areas.filter((areaItem) =>
+      areaItem.name.toLowerCase().includes(normalizedQuery)
+    );
+  }, [areas, normalizedQuery]);
+
   const confirmArea = () => {
     router.replace({
       pathname: '/',
@@ -85,128 +105,208 @@ export default function ChooseAreaScreen() {
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
-      <View style={styles.container}>
-        <View style={styles.header}>
-          <Pressable style={styles.backButton} onPress={() => router.back()}>
-            <Ionicons name="arrow-back" size={23} color={colors.primary} />
-          </Pressable>
+      <KeyboardAvoidingView
+        style={styles.keyboardView}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <View style={styles.container}>
+          <View style={styles.headerOuter}>
+            <View style={styles.headerInner}>
+              <View style={styles.headerRow}>
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.backButton,
+                    pressed && styles.pressed,
+                  ]}
+                  onPress={() => router.back()}
+                  accessibilityRole="button"
+                  accessibilityLabel="Go back"
+                >
+                  <Ionicons
+                    name="arrow-back"
+                    size={21}
+                    color={colors.primary}
+                  />
+                </Pressable>
 
-          <Text style={styles.headerTitle}>Choose Area</Text>
+                <View style={styles.headerTextWrap}>
+                  <Text style={styles.headerTitle}>Choose Area</Text>
+                  <Text style={styles.headerSubtitle}>
+                    Prices vary by neighbourhood
+                  </Text>
+                </View>
 
-          <View style={styles.headerSpacer} />
-        </View>
+                <View style={styles.headerSpacer} />
+              </View>
 
-        <ScrollView
-          style={styles.scrollView}
-          contentContainerStyle={styles.content}
-          showsVerticalScrollIndicator={false}
-        >
-          <View style={styles.intro}>
-            <View style={styles.locationIcon}>
-              <Ionicons
-                name="location-outline"
-                size={30}
-                color={colors.secondary}
-              />
+              {!loading && !errorMessage && areas.length > 0 ? (
+                <SearchBar
+                  value={searchQuery}
+                  onChangeText={setSearchQuery}
+                  placeholder="Search neighbourhood..."
+                  accessibilityLabel="Search neighbourhoods"
+                />
+              ) : null}
             </View>
-
-            <Text style={styles.title}>Select Your Area</Text>
-
-            <Text style={styles.description}>
-              Choose your neighbourhood to see grocery prices from nearby shops.
-            </Text>
           </View>
 
-          {loading ? (
-            <View style={styles.stateContainer}>
-              <ActivityIndicator size="large" color={colors.secondary} />
-              <Text style={styles.stateText}>Loading areas</Text>
-            </View>
-          ) : errorMessage ? (
-            <View style={styles.errorCard}>
-              <Ionicons
-                name="cloud-offline-outline"
-                size={28}
-                color={colors.dangerText}
+          <ScrollView
+            style={styles.scrollView}
+            contentContainerStyle={styles.content}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            {loading ? (
+              <LoadingState message="Loading areas" />
+            ) : errorMessage ? (
+              <ErrorState
+                title={errorMessage}
+                onRetry={loadAreas}
+                retryLabel="Try again"
               />
-              <Text style={styles.errorTitle}>{errorMessage}</Text>
-              <Pressable style={styles.retryButton} onPress={loadAreas}>
-                <Text style={styles.retryButtonText}>Try again</Text>
+            ) : areas.length === 0 ? (
+              <EmptyState
+                icon="location-outline"
+                title="No areas available right now"
+                description="Please check back shortly or tap Try again."
+                actionLabel="Try again"
+                onAction={loadAreas}
+              />
+            ) : (
+              <View style={styles.listWrapper}>
+                <View style={styles.metaRow}>
+                  <Text style={styles.metaLabel}>
+                    {normalizedQuery
+                      ? `${filteredAreas.length} matching area${filteredAreas.length === 1 ? '' : 's'}`
+                      : `${areas.length} neighbourhoods`}
+                  </Text>
+
+                  <View style={styles.selectedSummaryPill}>
+                    <Ionicons
+                      name="checkmark-circle"
+                      size={13}
+                      color={colors.secondary}
+                    />
+                    <Text
+                      style={styles.selectedSummaryText}
+                      numberOfLines={1}
+                    >
+                      {selectedArea}
+                    </Text>
+                  </View>
+                </View>
+
+                {filteredAreas.length > 0 ? (
+                  <View style={styles.areaList}>
+                    {filteredAreas.map((areaItem) => {
+                      const isSelected = selectedArea === areaItem.name;
+
+                      return (
+                        <Pressable
+                          key={areaItem.id}
+                          style={({ pressed }) => [
+                            styles.areaCard,
+                            Shadows?.card,
+                            isSelected && styles.areaCardSelected,
+                            pressed && styles.pressed,
+                          ]}
+                          onPress={() => setSelectedArea(areaItem.name)}
+                          accessibilityRole="radio"
+                          accessibilityState={{ selected: isSelected }}
+                        >
+                          <View
+                            style={[
+                              styles.areaIconBox,
+                              isSelected && styles.areaIconBoxSelected,
+                            ]}
+                          >
+                            <Ionicons
+                              name={
+                                isSelected ? 'location' : 'location-outline'
+                              }
+                              size={19}
+                              color={
+                                isSelected ? colors.white : colors.secondary
+                              }
+                            />
+                          </View>
+
+                          <View style={styles.areaCopy}>
+                            <Text
+                              style={[
+                                styles.areaName,
+                                isSelected && styles.areaNameSelected,
+                              ]}
+                            >
+                              {areaItem.name}
+                            </Text>
+                            {isSelected ? (
+                              <Text style={styles.areaSelectedHint}>
+                                Selected neighbourhood
+                              </Text>
+                            ) : null}
+                          </View>
+
+                          <View
+                            style={[
+                              styles.radioCircle,
+                              isSelected && styles.radioCircleSelected,
+                            ]}
+                          >
+                            {isSelected ? (
+                              <Ionicons
+                                name="checkmark"
+                                size={14}
+                                color={colors.white}
+                              />
+                            ) : null}
+                          </View>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                ) : (
+                  <EmptyState
+                    icon="search-outline"
+                    title="No neighbourhoods found"
+                    description={`No area matches "${searchQuery.trim()}".`}
+                    actionLabel="Clear search"
+                    onAction={() => setSearchQuery('')}
+                  />
+                )}
+              </View>
+            )}
+          </ScrollView>
+
+          <View style={styles.bottomOuter}>
+            <View style={styles.bottomInner}>
+              <Pressable
+                style={({ pressed }) => [
+                  styles.continueButton,
+                  Shadows?.card,
+                  (loading || Boolean(errorMessage) || areas.length === 0) &&
+                    styles.continueButtonDisabled,
+                  pressed && styles.pressed,
+                ]}
+                disabled={
+                  loading || Boolean(errorMessage) || areas.length === 0
+                }
+                onPress={confirmArea}
+                accessibilityRole="button"
+              >
+                <Text style={styles.continueButtonText} numberOfLines={1}>
+                  Continue to {selectedArea}
+                </Text>
+                <Ionicons
+                  name="arrow-forward"
+                  size={18}
+                  color={colors.white}
+                />
               </Pressable>
             </View>
-          ) : areas.length === 0 ? (
-            <View style={styles.errorCard}>
-              <Ionicons
-                name="location-outline"
-                size={28}
-                color={colors.textSecondary}
-              />
-              <Text style={styles.emptyAreasText}>
-                No areas available right now.
-              </Text>
-            </View>
-          ) : (
-            <View style={styles.areaList}>
-              {areas.map((areaItem) => {
-                const isSelected = selectedArea === areaItem.name;
-
-                return (
-                  <Pressable
-                    key={areaItem.id}
-                    style={[
-                      styles.areaItem,
-                      isSelected && styles.selectedAreaItem,
-                    ]}
-                    onPress={() => setSelectedArea(areaItem.name)}
-                  >
-                    <View style={styles.areaLeft}>
-                      <Ionicons
-                        name="location-outline"
-                        size={21}
-                        color={isSelected ? colors.secondary : colors.textSecondary}
-                      />
-
-                      <Text
-                        style={[
-                          styles.areaName,
-                          isSelected && styles.selectedAreaName,
-                        ]}
-                      >
-                        {areaItem.name}
-                      </Text>
-                    </View>
-
-                    <Ionicons
-                      name={isSelected ? 'radio-button-on' : 'radio-button-off'}
-                      size={21}
-                      color={isSelected ? colors.secondary : colors.muted}
-                    />
-                  </Pressable>
-                );
-              })}
-            </View>
-          )}
-        </ScrollView>
-
-        <View style={styles.bottomSection}>
-          <Pressable
-            style={[
-              styles.continueButton,
-              (loading || Boolean(errorMessage) || areas.length === 0) &&
-                styles.continueButtonDisabled,
-            ]}
-            disabled={loading || Boolean(errorMessage) || areas.length === 0}
-            onPress={confirmArea}
-          >
-            <Text style={styles.continueButtonText}>Continue</Text>
-            <Ionicons
-              name="arrow-forward"
-              size={19}
-              color={colors.white}
-            />
-          </Pressable>
+          </View>
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
@@ -216,179 +316,197 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: colors.background,
   },
+  keyboardView: {
+    flex: 1,
+  },
   container: {
     flex: 1,
-    alignItems: 'stretch',
   },
-  scrollView: {
-    flex: 1,
+  headerOuter: {
     width: '100%',
+    backgroundColor: colors.white,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+    alignItems: 'center',
   },
-  header: {
-    alignSelf: 'stretch',
+  headerInner: {
+    width: '100%',
+    maxWidth: MaxContentWidth,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: 13,
+    gap: 13,
+  },
+  headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: Spacing.four,
-    paddingVertical: Spacing.three,
-    backgroundColor: colors.white,
+    gap: 12,
   },
   backButton: {
     width: 40,
     height: 40,
-    borderRadius: 11,
-    backgroundColor: colors.lightBlue,
+    borderRadius: 12,
+    backgroundColor: colors.lightGreen,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  headerTextWrap: {
+    flex: 1,
+    alignItems: 'center',
   },
   headerTitle: {
     fontSize: 18,
     fontWeight: '800',
     color: colors.primary,
   },
+  headerSubtitle: {
+    fontSize: 11,
+    color: colors.muted,
+    marginTop: 1,
+  },
   headerSpacer: {
     width: 40,
   },
+  scrollView: {
+    flex: 1,
+    width: '100%',
+  },
   content: {
     alignItems: 'center',
-    paddingHorizontal: Spacing.four,
-    paddingTop: Spacing.four,
+    paddingHorizontal: Spacing.three,
+    paddingTop: Spacing.three,
     paddingBottom: Spacing.five,
   },
-  intro: {
+  listWrapper: {
     width: '100%',
     maxWidth: MaxContentWidth,
-    alignItems: 'center',
-    marginBottom: Spacing.four,
+    gap: 12,
   },
-  locationIcon: {
-    width: 65,
-    height: 65,
-    borderRadius: 20,
-    backgroundColor: colors.lightBlue,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: Spacing.three,
-  },
-  title: {
-    fontSize: 22,
-    fontWeight: '800',
-    color: colors.primary,
-    textAlign: 'center',
-  },
-  description: {
-    width: '100%',
-    fontSize: 13,
-    lineHeight: 20,
-    color: colors.textSecondary,
-    textAlign: 'center',
-    marginTop: 8,
-  },
-  areaList: {
-    width: '100%',
-    maxWidth: MaxContentWidth,
-    gap: 10,
-  },
-  areaItem: {
-    width: '100%',
-    minHeight: 57,
-    paddingHorizontal: 15,
-    backgroundColor: colors.white,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 10,
+  metaRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 10,
   },
-  selectedAreaItem: {
-    borderColor: colors.secondary,
-    backgroundColor: colors.lightBlue,
+  metaLabel: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.muted,
   },
-  areaLeft: {
+  selectedSummaryPill: {
+    maxWidth: '58%',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: colors.lightGreen,
+    borderRadius: Radii.pill,
+    paddingVertical: 4,
+    paddingHorizontal: 10,
+  },
+  selectedSummaryText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.primary,
+    flexShrink: 1,
+  },
+  areaList: {
+    gap: 10,
+  },
+  areaCard: {
+    width: '100%',
+    minHeight: 62,
+    paddingHorizontal: 13,
+    paddingVertical: 11,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: Radii.lg,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    flexShrink: 1,
+  },
+  areaCardSelected: {
+    borderColor: colors.secondary,
+    borderWidth: 1.5,
+    backgroundColor: colors.lightGreen,
+  },
+  areaIconBox: {
+    width: 38,
+    height: 38,
+    borderRadius: 11,
+    backgroundColor: colors.lightGreen,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  areaIconBoxSelected: {
+    backgroundColor: colors.secondary,
+  },
+  areaCopy: {
+    flex: 1,
   },
   areaName: {
-    fontSize: 14,
+    fontSize: 15,
     fontWeight: '600',
     color: colors.text,
   },
-  selectedAreaName: {
-    color: colors.secondary,
+  areaNameSelected: {
+    color: colors.primary,
     fontWeight: '800',
   },
-  bottomSection: {
-    alignSelf: 'stretch',
-    paddingHorizontal: Spacing.four,
-    paddingVertical: Spacing.three,
+  areaSelectedHint: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.secondary,
+    marginTop: 2,
+  },
+  radioCircle: {
+    width: 24,
+    height: 24,
+    borderRadius: Radii.pill,
+    borderWidth: 1.5,
+    borderColor: colors.border,
     backgroundColor: colors.white,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  radioCircleSelected: {
+    borderColor: colors.secondary,
+    backgroundColor: colors.secondary,
+  },
+  bottomOuter: {
+    width: '100%',
+    backgroundColor: colors.white,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    alignItems: 'center',
+  },
+  bottomInner: {
+    width: '100%',
+    maxWidth: MaxContentWidth,
+    paddingHorizontal: Spacing.three,
+    paddingVertical: 13,
   },
   continueButton: {
     width: '100%',
-    backgroundColor: colors.secondary,
-    borderRadius: 9,
-    minHeight: 49,
+    backgroundColor: colors.primary,
+    borderRadius: Radii.md,
+    minHeight: 50,
+    paddingHorizontal: 18,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 9,
+    gap: 8,
   },
   continueButtonText: {
     color: colors.white,
     fontSize: 14,
     fontWeight: '700',
+    flexShrink: 1,
   },
   continueButtonDisabled: {
-    opacity: 0.6,
+    opacity: 0.55,
   },
-  stateContainer: {
-    width: '100%',
-    maxWidth: MaxContentWidth,
-    paddingVertical: Spacing.six,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 12,
-  },
-  stateText: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: colors.textSecondary,
-  },
-  errorCard: {
-    width: '100%',
-    maxWidth: MaxContentWidth,
-    backgroundColor: colors.white,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 12,
-    padding: Spacing.four,
-    alignItems: 'center',
-    gap: 12,
-  },
-  errorTitle: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: colors.dangerText,
-    textAlign: 'center',
-  },
-  emptyAreasText: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: colors.textSecondary,
-    textAlign: 'center',
-  },
-  retryButton: {
-    backgroundColor: colors.secondary,
-    borderRadius: 9,
-    paddingVertical: 11,
-    paddingHorizontal: 22,
-  },
-  retryButtonText: {
-    color: colors.white,
-    fontSize: 13,
-    fontWeight: '700',
+  pressed: {
+    opacity: 0.86,
   },
 });

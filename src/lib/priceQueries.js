@@ -363,6 +363,10 @@ export async function fetchHomePriceData(
       };
     });
 
+    const categoryById = new Map(
+      categoriesRes.data.map((category) => [category.id, category])
+    );
+
     const featuredProducts =
       featuredProductNames.length > 0
         ? featuredProductNames
@@ -370,12 +374,12 @@ export async function fetchHomePriceData(
             .filter(Boolean)
         : dbProducts.slice(0, 9);
 
-    const featuredIds = featuredProducts.map((product) => product.id);
+    const featuredIdSet = new Set(featuredProducts.map((product) => product.id));
+
     const reportsRes =
-      featuredIds.length > 0
+      dbProducts.length > 0
         ? await fetchAreaReports(client, {
             areaId: selectedArea.id,
-            productIds: featuredIds,
           })
         : { data: [], error: null, errorMessage: null };
 
@@ -384,26 +388,43 @@ export async function fetchHomePriceData(
         ok: false,
         area: selectedArea,
         categories: mappedCategories,
+        products: dbProducts,
         featuredSummaries: [],
+        productSummaries: [],
         error: reportsRes.error,
         errorMessage: reportsRes.errorMessage,
       };
     }
 
-    const featuredSummaries = featuredProducts.map((product) => ({
-      product,
-      summary: summarizeProductPrices(reportsRes.data, {
+    const summaryByProductId = new Map();
+    const productSummaries = dbProducts.map((product) => {
+      const category = categoryById.get(product.categoryId) || null;
+      const summary = summarizeProductPrices(reportsRes.data, {
         areaId: selectedArea.id,
         productId: product.id,
         now,
-      }),
-    }));
+      });
+      const entry = {
+        product,
+        category,
+        summary,
+        isFeatured: featuredIdSet.has(product.id),
+      };
+      summaryByProductId.set(product.id, entry);
+      return entry;
+    });
+
+    const featuredSummaries = featuredProducts
+      .map((product) => summaryByProductId.get(product.id))
+      .filter(Boolean);
 
     return {
       ok: true,
       area: selectedArea,
       categories: mappedCategories,
+      products: dbProducts,
       featuredSummaries,
+      productSummaries,
       error: null,
       errorMessage: null,
     };
