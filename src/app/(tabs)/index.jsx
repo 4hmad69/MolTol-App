@@ -53,28 +53,39 @@ export default function HomeScreen() {
       }
       setErrorMessage(null);
 
-      const result = await fetchHomePriceData(supabase, {
-        areaName: activeArea,
-        featuredProductNames,
-      });
+      try {
+        const result = await fetchHomePriceData(supabase, {
+          areaName: activeArea,
+          featuredProductNames,
+        });
 
-      if (latestRequestIdRef.current !== requestId) {
-        return;
-      }
+        if (latestRequestIdRef.current !== requestId) {
+          return;
+        }
 
-      if (!result.ok) {
+        if (!result.ok) {
+          setCategories([]);
+          setFeaturedSummaries([]);
+          setErrorMessage(result.errorMessage);
+        } else {
+          setCategories(result.categories);
+          setFeaturedSummaries(result.featuredSummaries);
+        }
+      } catch {
+        if (latestRequestIdRef.current !== requestId) {
+          return;
+        }
         setCategories([]);
         setFeaturedSummaries([]);
-        setErrorMessage(result.errorMessage);
-      } else {
-        setCategories(result.categories);
-        setFeaturedSummaries(result.featuredSummaries);
-      }
-
-      if (isRefresh) {
-        setRefreshing(false);
-      } else {
-        setLoading(false);
+        setErrorMessage("Could not load prices. Check your internet");
+      } finally {
+        if (latestRequestIdRef.current === requestId) {
+          if (isRefresh) {
+            setRefreshing(false);
+          } else {
+            setLoading(false);
+          }
+        }
       }
     },
     [activeArea],
@@ -200,28 +211,36 @@ export default function HomeScreen() {
                 </View>
               </View>
 
-              <View style={styles.categoryGrid}>
-                {categories.map((category) => (
-                  <Pressable
-                    key={category.id}
-                    style={styles.categoryCard}
-                    onPress={() =>
-                      category.targetProductName &&
-                      openItemPrices(category.targetProductName)
-                    }
-                  >
-                    <View style={styles.categoryIcon}>
-                      <MaterialCommunityIcons
-                        name={category.icon || "basket-outline"}
-                        size={29}
-                        color={colors.secondary}
-                      />
-                    </View>
+              {categories.length > 0 ? (
+                <View style={styles.categoryGrid}>
+                  {categories.map((category) => (
+                    <Pressable
+                      key={category.id}
+                      style={styles.categoryCard}
+                      onPress={() =>
+                        category.targetProductName &&
+                        openItemPrices(category.targetProductName)
+                      }
+                    >
+                      <View style={styles.categoryIcon}>
+                        <MaterialCommunityIcons
+                          name={category.icon || "basket-outline"}
+                          size={29}
+                          color={colors.secondary}
+                        />
+                      </View>
 
-                    <Text style={styles.categoryName}>{category.name}</Text>
-                  </Pressable>
-                ))}
-              </View>
+                      <Text style={styles.categoryName}>{category.name}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+              ) : (
+                <View style={styles.emptyCard}>
+                  <Text style={styles.emptyText}>
+                    No categories available right now.
+                  </Text>
+                </View>
+              )}
             </View>
 
             <View style={styles.section}>

@@ -2,14 +2,22 @@ import assert from 'node:assert/strict';
 
 import { buildDemoReports, getAreaByName, getProductByName } from '../src/data/index.js';
 import {
+  LOAD_PRICES_ERROR_MESSAGE,
   fetchAreaReports,
   fetchAreas,
+  fetchCategories,
   fetchHomePriceData,
   fetchItemPriceData,
+  fetchProducts,
+  getFriendlyLoadErrorMessage,
   mapDbReportToCalculationReport,
 } from '../src/lib/priceQueries.js';
 import {
   fetchShopsForArea,
+  findOrCreateShop,
+  getFriendlyReportErrorMessage,
+  resolveAreaRecord,
+  resolveProductRecord,
   submitPriceReport,
 } from '../src/lib/priceReports.js';
 import {
@@ -933,6 +941,159 @@ assert.deepEqual(
 );
 assert.equal(wfMtAfter.summary.validReportCount, 0);
 assert.deepEqual(wfMtAfter.summary.shops, []);
+
+// Commit 13: missing data, thrown network errors, safe friendly messages,
+// invalid parameters, and shop lookup/creation failures.
+const throwingClient = {
+  auth: {
+    getSession: async () => {
+      throw new Error('FATAL: password authentication failed for user postgres');
+    },
+  },
+  from: () => {
+    const chain = {
+      select: () => chain,
+      eq: () => chain,
+      in: () => chain,
+      order: async () => {
+        throw new Error('TypeError: Network request failed at stack:123');
+      },
+      maybeSingle: async () => {
+        throw new Error('PGRST999 internal relation public.secret_table');
+      },
+      insert: () => ({
+        select: () => ({
+          single: async () => {
+            throw new Error('duplicate key value violates unique constraint');
+          },
+        }),
+      }),
+    };
+    return chain;
+  },
+};
+
+const [tCats, tAreas, tProds, tReports, tShops, tResolveArea, tResolveProd, tFindShop, tSubmit] =
+  await Promise.all([
+    fetchCategories(throwingClient),
+    fetchAreas(throwingClient),
+    fetchProducts(throwingClient),
+    fetchAreaReports(throwingClient, { areaId: 'a-jt' }),
+    fetchShopsForArea(throwingClient, 'Johar Town'),
+    resolveAreaRecord(throwingClient, 'Johar Town'),
+    resolveProductRecord(throwingClient, sugarCatalogProduct),
+    findOrCreateShop(throwingClient, { areaId: 'a-jt', shopName: 'Test Shop', userId: 'u1' }),
+    submitPriceReport(throwingClient, {
+      areaName: 'Johar Town',
+      product: sugarCatalogProduct,
+      selectedShop: 'Al Madina Store',
+      newShopName: '',
+      quantity: '1 kg',
+      price: '175',
+    }),
+  ]);
+
+assert.ok(tCats.error && tCats.errorMessage === LOAD_PRICES_ERROR_MESSAGE);
+assert.ok(tAreas.error && tAreas.errorMessage === LOAD_PRICES_ERROR_MESSAGE);
+assert.ok(tProds.error && tProds.errorMessage === LOAD_PRICES_ERROR_MESSAGE);
+assert.ok(tReports.error && tReports.errorMessage === LOAD_PRICES_ERROR_MESSAGE);
+assert.ok(tShops.error && !tShops.errorMessage.includes('PGRST999') && !tShops.errorMessage.includes('secret_table'));
+assert.ok(tResolveArea.error && !tResolveArea.errorMessage.includes('PGRST999'));
+assert.ok(tResolveProd.error && !tResolveProd.errorMessage.includes('PGRST999'));
+assert.ok(tFindShop.error && !tFindShop.errorMessage.includes('PGRST999'));
+assert.equal(tSubmit.ok, false);
+assert.equal(tSubmit.title, 'Report not sent');
+assert.ok(!tSubmit.error.includes('postgres') && !tSubmit.error.includes('FATAL'));
+
+// Internal DB messages must never leak through friendly helpers.
+const leakyError = new Error('relation "public.price_reports" column "submitted_by" violates check');
+assert.equal(getFriendlyLoadErrorMessage(leakyError), LOAD_PRICES_ERROR_MESSAGE);
+assert.equal(getFriendlyReportErrorMessage(leakyError), 'Could not save your price report. Please try again.');
+assert.ok(!getFriendlyReportErrorMessage({ code: '23505', message: 'idx_shops_unique_per_area' }).includes('idx_shops'));
+assert.ok(!getFriendlyReportErrorMessage({ code: '23503', message: 'fk_price_reports_shop' }).includes('fk_price'));
+assert.ok(!getFriendlyReportErrorMessage({ code: '23514', message: 'chk_quantity_pos' }).includes('chk_'));
+assert.ok(!getFriendlyReportErrorMessage({ code: '42501', message: 'new row violates row-level security' }).includes('violates'));
+
+// Empty DB tables (no categories, no products, no areas).
+const emptyDbClient = {
+  from: () => {
+    const chain = {
+      select: () => chain,
+      eq: () => chain,
+      in: () => chain,
+      order: async () => ({ data: [], error: null }),
+      maybeSingle: async () => ({ data: null, error: null }),
+    };
+    return chain;
+  },
+};
+const emptyHome = await fetchHomePriceData(emptyDbClient, { areaName: 'Johar Town' });
+assert.equal(emptyHome.ok, false);
+assert.equal(emptyHome.errorMessage, 'No areas are available right now. Please try again.');
+
+const noCatProdHome = await fetchHomePriceData(
+  {
+    from: (table) => {
+      const chain = {
+        select: () => chain,
+        eq: () => chain,
+        in: () => chain,
+        order: async () => ({
+          data: table === 'areas' ? [{ id: 'a1', slug: 'johar-town', name: 'Johar Town' }] : [],
+          error: null,
+        }),
+      };
+      return chain;
+    },
+  },
+  { areaName: 'Johar Town', featuredProductNames: ['White Sugar (Cheeni)'] }
+);
+assert.equal(noCatProdHome.ok, true);
+assert.deepEqual(noCatProdHome.categories, []);
+assert.deepEqual(noCatProdHome.featuredSummaries, []);
+
+// Punctuation-only / missing area and product parameters.
+const punctArea = await resolveAreaRecord(emptyDbClient, '!!!');
+assert.ok(punctArea.error && punctArea.errorMessage === 'Please select a neighbourhood area.');
+const punctProd = await resolveProductRecord(emptyDbClient, { name: '???' });
+assert.ok(punctProd.error && punctProd.errorMessage === 'Please select a grocery item.');
+const badItemParam = await fetchItemPriceData(emptyDbClient, { areaName: 'Johar Town', productIdentifier: '!!!' });
+assert.equal(badItemParam.ok, false);
+const badAreaParam = await fetchItemPriceData(emptyDbClient, { areaName: '', productIdentifier: 'White Sugar (Cheeni)' });
+assert.equal(badAreaParam.ok, false);
+
+// Shop creation failure during submission returns Report not sent cleanly.
+const shopInsertFailClient = {
+  auth: workflowClient.auth,
+  from: (table) => {
+    const chain = {
+      select: () => chain,
+      eq: () => chain,
+      maybeSingle: async () => {
+        if (table === 'areas') return { data: { id: 'a-jt', slug: 'johar-town', name: 'Johar Town' }, error: null };
+        if (table === 'products') return { data: { id: 'p-sugar', slug: 'white-sugar-cheeni', name: 'White Sugar (Cheeni)', unit: '1 kg', comparison_unit: 'kg' }, error: null };
+        return { data: null, error: null };
+      },
+      insert: () => ({
+        select: () => ({
+          single: async () => ({ data: null, error: { code: '42501', message: 'rls blocked shop insert' } }),
+        }),
+      }),
+    };
+    return chain;
+  },
+};
+const shopFailSubmit = await submitPriceReport(shopInsertFailClient, {
+  areaName: 'Johar Town',
+  product: sugarCatalogProduct,
+  selectedShop: 'Other Shop',
+  newShopName: 'Blocked Shop',
+  quantity: '1 kg',
+  price: '175',
+});
+assert.equal(shopFailSubmit.ok, false);
+assert.equal(shopFailSubmit.title, 'Report not sent');
+assert.ok(!shopFailSubmit.error.includes('rls blocked'));
 
 console.log('ALL_CALCULATION_CHECKS_PASSED');
 console.log('Johar Town Atta:', {

@@ -46,26 +46,36 @@ export default function ItemPricesScreen() {
       }
       setErrorMessage(null);
 
-      const result = await fetchItemPriceData(supabase, {
-        areaName: areaParam,
-        productIdentifier: itemParam,
-      });
+      try {
+        const result = await fetchItemPriceData(supabase, {
+          areaName: areaParam,
+          productIdentifier: itemParam,
+        });
 
-      if (latestRequestIdRef.current !== requestId) {
-        return;
-      }
+        if (latestRequestIdRef.current !== requestId) {
+          return;
+        }
 
-      if (!result.ok) {
+        if (!result.ok) {
+          setItemData(null);
+          setErrorMessage(result.errorMessage);
+        } else {
+          setItemData(result);
+        }
+      } catch {
+        if (latestRequestIdRef.current !== requestId) {
+          return;
+        }
         setItemData(null);
-        setErrorMessage(result.errorMessage);
-      } else {
-        setItemData(result);
-      }
-
-      if (isRefresh) {
-        setRefreshing(false);
-      } else {
-        setLoading(false);
+        setErrorMessage('Could not load prices. Check your internet');
+      } finally {
+        if (latestRequestIdRef.current === requestId) {
+          if (isRefresh) {
+            setRefreshing(false);
+          } else {
+            setLoading(false);
+          }
+        }
       }
     },
     [areaParam, itemParam]

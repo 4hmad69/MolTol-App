@@ -55,24 +55,32 @@ export async function fetchCategories(client) {
     };
   }
 
-  const { data, error } = await client
-    .from('categories')
-    .select('id, slug, name, description, icon')
-    .order('name', { ascending: true });
+  try {
+    const { data, error } = await client
+      .from('categories')
+      .select('id, slug, name, description, icon')
+      .order('name', { ascending: true });
 
-  if (error) {
+    if (error) {
+      return {
+        data: [],
+        error,
+        errorMessage: getFriendlyLoadErrorMessage(error),
+      };
+    }
+
+    return {
+      data: data || [],
+      error: null,
+      errorMessage: null,
+    };
+  } catch (error) {
     return {
       data: [],
       error,
       errorMessage: getFriendlyLoadErrorMessage(error),
     };
   }
-
-  return {
-    data: data || [],
-    error: null,
-    errorMessage: null,
-  };
 }
 
 export async function fetchAreas(client) {
@@ -84,24 +92,32 @@ export async function fetchAreas(client) {
     };
   }
 
-  const { data, error } = await client
-    .from('areas')
-    .select('id, slug, name')
-    .order('name', { ascending: true });
+  try {
+    const { data, error } = await client
+      .from('areas')
+      .select('id, slug, name')
+      .order('name', { ascending: true });
 
-  if (error) {
+    if (error) {
+      return {
+        data: [],
+        error,
+        errorMessage: getFriendlyLoadErrorMessage(error),
+      };
+    }
+
+    return {
+      data: data || [],
+      error: null,
+      errorMessage: null,
+    };
+  } catch (error) {
     return {
       data: [],
       error,
       errorMessage: getFriendlyLoadErrorMessage(error),
     };
   }
-
-  return {
-    data: data || [],
-    error: null,
-    errorMessage: null,
-  };
 }
 
 export async function fetchProducts(client) {
@@ -113,31 +129,39 @@ export async function fetchProducts(client) {
     };
   }
 
-  const { data, error } = await client
-    .from('products')
-    .select('id, slug, category_id, name, unit, comparison_unit')
-    .order('name', { ascending: true });
+  try {
+    const { data, error } = await client
+      .from('products')
+      .select('id, slug, category_id, name, unit, comparison_unit')
+      .order('name', { ascending: true });
 
-  if (error) {
+    if (error) {
+      return {
+        data: [],
+        error,
+        errorMessage: getFriendlyLoadErrorMessage(error),
+      };
+    }
+
+    return {
+      data: (data || []).map((row) => ({
+        id: row.id,
+        slug: row.slug,
+        categoryId: row.category_id,
+        name: row.name,
+        unit: row.unit,
+        comparisonUnit: row.comparison_unit,
+      })),
+      error: null,
+      errorMessage: null,
+    };
+  } catch (error) {
     return {
       data: [],
       error,
       errorMessage: getFriendlyLoadErrorMessage(error),
     };
   }
-
-  return {
-    data: (data || []).map((row) => ({
-      id: row.id,
-      slug: row.slug,
-      categoryId: row.category_id,
-      name: row.name,
-      unit: row.unit,
-      comparisonUnit: row.comparison_unit,
-    })),
-    error: null,
-    errorMessage: null,
-  };
 }
 
 export async function fetchAreaReports(
@@ -168,63 +192,71 @@ export async function fetchAreaReports(
     };
   }
 
-  let query = client
-    .from('price_reports')
-    .select(
-      'id, product_id, area_id, shop_id, submitted_by, quantity, quantity_unit, original_price, normalized_price, comparison_unit, is_approved, created_at, shops(id, area_id, name)'
-    )
-    .eq('area_id', areaId)
-    .eq('is_approved', true);
+  try {
+    let query = client
+      .from('price_reports')
+      .select(
+        'id, product_id, area_id, shop_id, submitted_by, quantity, quantity_unit, original_price, normalized_price, comparison_unit, is_approved, created_at, shops(id, area_id, name)'
+      )
+      .eq('area_id', areaId)
+      .eq('is_approved', true);
 
-  if (productId) {
-    query = query.eq('product_id', productId);
-  } else if (Array.isArray(productIds) && productIds.length > 0) {
-    query = query.in('product_id', productIds);
-  }
+    if (productId) {
+      query = query.eq('product_id', productId);
+    } else if (Array.isArray(productIds) && productIds.length > 0) {
+      query = query.in('product_id', productIds);
+    }
 
-  query = query.order('created_at', { ascending: false });
+    query = query.order('created_at', { ascending: false });
 
-  const { data, error } = await query;
+    const { data, error } = await query;
 
-  if (error) {
+    if (error) {
+      return {
+        data: [],
+        error,
+        errorMessage: getFriendlyLoadErrorMessage(error),
+      };
+    }
+
+    const productIdSet =
+      !productId && Array.isArray(productIds) && productIds.length > 0
+        ? new Set(productIds)
+        : null;
+
+    const filteredReports = (data || [])
+      .map(mapDbReportToCalculationReport)
+      .filter((report) => {
+        if (!report.isApproved) {
+          return false;
+        }
+        if (report.areaId !== areaId) {
+          return false;
+        }
+        if (report.shopAreaId && report.shopAreaId !== areaId) {
+          return false;
+        }
+        if (productId && report.productId !== productId) {
+          return false;
+        }
+        if (productIdSet && !productIdSet.has(report.productId)) {
+          return false;
+        }
+        return true;
+      });
+
+    return {
+      data: filteredReports,
+      error: null,
+      errorMessage: null,
+    };
+  } catch (error) {
     return {
       data: [],
       error,
       errorMessage: getFriendlyLoadErrorMessage(error),
     };
   }
-
-  const productIdSet =
-    !productId && Array.isArray(productIds) && productIds.length > 0
-      ? new Set(productIds)
-      : null;
-
-  const filteredReports = (data || [])
-    .map(mapDbReportToCalculationReport)
-    .filter((report) => {
-      if (!report.isApproved) {
-        return false;
-      }
-      if (report.areaId !== areaId) {
-        return false;
-      }
-      if (report.shopAreaId && report.shopAreaId !== areaId) {
-        return false;
-      }
-      if (productId && report.productId !== productId) {
-        return false;
-      }
-      if (productIdSet && !productIdSet.has(report.productId)) {
-        return false;
-      }
-      return true;
-    });
-
-  return {
-    data: filteredReports,
-    error: null,
-    errorMessage: null,
-  };
 }
 
 export async function fetchHomePriceData(
@@ -283,9 +315,20 @@ export async function fetchHomePriceData(
     }
 
     const dbAreas = areasRes.data;
+    if (dbAreas.length === 0) {
+      return {
+        ok: false,
+        area: null,
+        categories: [],
+        featuredSummaries: [],
+        error: new Error('No areas available.'),
+        errorMessage: 'No areas are available right now. Please try again.',
+      };
+    }
+
     const areaSlug = slugify(areaName);
     const selectedArea =
-      dbAreas.find((a) => a.slug === areaSlug) ||
+      (areaSlug ? dbAreas.find((a) => a.slug === areaSlug) : null) ||
       (areaName ? null : dbAreas[0] || null);
 
     if (!selectedArea) {
@@ -294,8 +337,8 @@ export async function fetchHomePriceData(
         area: null,
         categories: [],
         featuredSummaries: [],
-        error: new Error(`Area not found: ${areaName}`),
-        errorMessage: `Area "${areaName}" was not found. Please choose another area.`,
+        error: new Error('Area not found.'),
+        errorMessage: 'The selected area could not be found. Please choose another area.',
       };
     }
 
@@ -460,8 +503,8 @@ export async function fetchItemPriceData(
         product: null,
         summary: null,
         reports: [],
-        error: new Error(`Area not found: ${areaName}`),
-        errorMessage: `Area "${areaName}" could not be found.`,
+        error: new Error('Area not found.'),
+        errorMessage: 'The selected area could not be found. Please choose another area.',
       };
     }
 
@@ -472,8 +515,8 @@ export async function fetchItemPriceData(
         product: null,
         summary: null,
         reports: [],
-        error: new Error(`Product not found: ${productIdentifier}`),
-        errorMessage: `Item "${productIdentifier}" could not be found.`,
+        error: new Error('Product not found.'),
+        errorMessage: 'The selected grocery item could not be found.',
       };
     }
 

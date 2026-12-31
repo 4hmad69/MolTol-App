@@ -44,39 +44,48 @@ export async function fetchShopsForArea(client, areaIdentifier) {
     };
   }
 
-  const area = await resolveAreaRecord(client, areaIdentifier);
-  if (area.error) {
+  try {
+    const area = await resolveAreaRecord(client, areaIdentifier);
+    if (area.error) {
+      return {
+        shops: [],
+        error: area.error,
+        errorMessage: area.errorMessage,
+      };
+    }
+
+    const { data, error } = await client
+      .from('shops')
+      .select('id, area_id, name, created_at')
+      .eq('area_id', area.data.id)
+      .order('name', { ascending: true });
+
+    if (error) {
+      return {
+        shops: [],
+        error,
+        errorMessage: getFriendlyReportErrorMessage(error),
+      };
+    }
+
     return {
-      shops: [],
-      error: area.error,
-      errorMessage: area.errorMessage,
+      shops: data || [],
+      error: null,
+      errorMessage: null,
     };
-  }
-
-  const { data, error } = await client
-    .from('shops')
-    .select('id, area_id, name, created_at')
-    .eq('area_id', area.data.id)
-    .order('name', { ascending: true });
-
-  if (error) {
+  } catch (error) {
     return {
       shops: [],
       error,
       errorMessage: getFriendlyReportErrorMessage(error),
     };
   }
-
-  return {
-    shops: data || [],
-    error: null,
-    errorMessage: null,
-  };
 }
 
 export async function resolveAreaRecord(client, areaIdentifier) {
   const raw = String(areaIdentifier ?? '').trim();
-  if (!raw) {
+  const slug = slugify(raw);
+  if (!raw || !slug) {
     const error = new Error('Missing area selection.');
     return {
       data: null,
@@ -85,35 +94,42 @@ export async function resolveAreaRecord(client, areaIdentifier) {
     };
   }
 
-  const slug = slugify(raw);
-  const { data, error } = await client
-    .from('areas')
-    .select('id, slug, name')
-    .eq('slug', slug)
-    .maybeSingle();
+  try {
+    const { data, error } = await client
+      .from('areas')
+      .select('id, slug, name')
+      .eq('slug', slug)
+      .maybeSingle();
 
-  if (error) {
+    if (error) {
+      return {
+        data: null,
+        error,
+        errorMessage: getFriendlyReportErrorMessage(error),
+      };
+    }
+
+    if (!data) {
+      const notFoundError = new Error('Area not found.');
+      return {
+        data: null,
+        error: notFoundError,
+        errorMessage: 'The selected area could not be found. Please choose your area again.',
+      };
+    }
+
+    return { data, error: null, errorMessage: null };
+  } catch (error) {
     return {
       data: null,
       error,
       errorMessage: getFriendlyReportErrorMessage(error),
     };
   }
-
-  if (!data) {
-    const notFoundError = new Error(`Area not found: ${raw}`);
-    return {
-      data: null,
-      error: notFoundError,
-      errorMessage: 'The selected area could not be found. Please choose your area again.',
-    };
-  }
-
-  return { data, error: null, errorMessage: null };
 }
 
 export async function resolveProductRecord(client, product) {
-  const rawId = product?.id || slugify(product?.name || '');
+  const rawId = slugify(product?.id || product?.name || '');
   if (!rawId) {
     const error = new Error('Missing product selection.');
     return {
@@ -123,30 +139,38 @@ export async function resolveProductRecord(client, product) {
     };
   }
 
-  const { data, error } = await client
-    .from('products')
-    .select('id, slug, name, unit, comparison_unit')
-    .eq('slug', rawId)
-    .maybeSingle();
+  try {
+    const { data, error } = await client
+      .from('products')
+      .select('id, slug, name, unit, comparison_unit')
+      .eq('slug', rawId)
+      .maybeSingle();
 
-  if (error) {
+    if (error) {
+      return {
+        data: null,
+        error,
+        errorMessage: getFriendlyReportErrorMessage(error),
+      };
+    }
+
+    if (!data) {
+      const notFoundError = new Error('Product not found.');
+      return {
+        data: null,
+        error: notFoundError,
+        errorMessage: 'The selected grocery item could not be found.',
+      };
+    }
+
+    return { data, error: null, errorMessage: null };
+  } catch (error) {
     return {
       data: null,
       error,
       errorMessage: getFriendlyReportErrorMessage(error),
     };
   }
-
-  if (!data) {
-    const notFoundError = new Error(`Product not found: ${rawId}`);
-    return {
-      data: null,
-      error: notFoundError,
-      errorMessage: 'The selected grocery item could not be found.',
-    };
-  }
-
-  return { data, error: null, errorMessage: null };
 }
 
 async function queryShopByNormalizedName(client, areaId, normalizedName) {
@@ -174,67 +198,76 @@ export async function findOrCreateShop(client, { areaId, shopName, userId }) {
   }
 
   const normalizedName = trimmedName.toLowerCase();
-  const existing = await queryShopByNormalizedName(client, areaId, normalizedName);
+  try {
+    const existing = await queryShopByNormalizedName(client, areaId, normalizedName);
 
-  if (existing.error) {
-    return {
-      data: null,
-      created: false,
-      error: existing.error,
-      errorMessage: getFriendlyReportErrorMessage(existing.error),
-    };
-  }
+    if (existing.error) {
+      return {
+        data: null,
+        created: false,
+        error: existing.error,
+        errorMessage: getFriendlyReportErrorMessage(existing.error),
+      };
+    }
 
-  if (existing.data) {
-    return {
-      data: existing.data,
-      created: false,
-      error: null,
-      errorMessage: null,
-    };
-  }
+    if (existing.data) {
+      return {
+        data: existing.data,
+        created: false,
+        error: null,
+        errorMessage: null,
+      };
+    }
 
-  const inserted = await client
-    .from('shops')
-    .insert({
-      area_id: areaId,
-      name: trimmedName,
-      created_by: userId,
-    })
-    .select('id, area_id, name, created_by')
-    .single();
+    const inserted = await client
+      .from('shops')
+      .insert({
+        area_id: areaId,
+        name: trimmedName,
+        created_by: userId,
+      })
+      .select('id, area_id, name, created_by')
+      .single();
 
-  if (inserted.error) {
-    if (String(inserted.error.code || '') === '23505') {
-      const retryExisting = await queryShopByNormalizedName(
-        client,
-        areaId,
-        normalizedName
-      );
-      if (!retryExisting.error && retryExisting.data) {
-        return {
-          data: retryExisting.data,
-          created: false,
-          error: null,
-          errorMessage: null,
-        };
+    if (inserted.error) {
+      if (String(inserted.error.code || '') === '23505') {
+        const retryExisting = await queryShopByNormalizedName(
+          client,
+          areaId,
+          normalizedName
+        );
+        if (!retryExisting.error && retryExisting.data) {
+          return {
+            data: retryExisting.data,
+            created: false,
+            error: null,
+            errorMessage: null,
+          };
+        }
       }
+
+      return {
+        data: null,
+        created: false,
+        error: inserted.error,
+        errorMessage: getFriendlyReportErrorMessage(inserted.error),
+      };
     }
 
     return {
+      data: inserted.data,
+      created: true,
+      error: null,
+      errorMessage: null,
+    };
+  } catch (error) {
+    return {
       data: null,
       created: false,
-      error: inserted.error,
-      errorMessage: getFriendlyReportErrorMessage(inserted.error),
+      error,
+      errorMessage: getFriendlyReportErrorMessage(error),
     };
   }
-
-  return {
-    data: inserted.data,
-    created: true,
-    error: null,
-    errorMessage: null,
-  };
 }
 
 export async function submitPriceReport(

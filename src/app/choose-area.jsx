@@ -1,7 +1,7 @@
 
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -26,6 +26,7 @@ export default function ChooseAreaScreen() {
   const [areas, setAreas] = useState([]);
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState(null);
+  const latestRequestIdRef = useRef(0);
 
   useEffect(() => {
     if (initialArea) {
@@ -34,24 +35,41 @@ export default function ChooseAreaScreen() {
   }, [initialArea]);
 
   const loadAreas = useCallback(async () => {
+    const requestId = latestRequestIdRef.current + 1;
+    latestRequestIdRef.current = requestId;
+
     setLoading(true);
     setErrorMessage(null);
-    const result = await fetchAreas(supabase);
-    if (result.error) {
+    try {
+      const result = await fetchAreas(supabase);
+      if (latestRequestIdRef.current !== requestId) {
+        return;
+      }
+      if (result.error) {
+        setAreas([]);
+        setErrorMessage(result.errorMessage);
+      } else {
+        const loadedAreas = result.data;
+        setAreas(loadedAreas);
+        if (loadedAreas.length > 0) {
+          setSelectedArea((current) =>
+            loadedAreas.some((item) => item.name === current)
+              ? current
+              : loadedAreas[0].name
+          );
+        }
+      }
+    } catch {
+      if (latestRequestIdRef.current !== requestId) {
+        return;
+      }
       setAreas([]);
-      setErrorMessage(result.errorMessage);
-    } else {
-      const loadedAreas = result.data;
-      setAreas(loadedAreas);
-      if (loadedAreas.length > 0) {
-        setSelectedArea((current) =>
-          loadedAreas.some((item) => item.name === current)
-            ? current
-            : loadedAreas[0].name
-        );
+      setErrorMessage('Could not load prices. Check your internet');
+    } finally {
+      if (latestRequestIdRef.current === requestId) {
+        setLoading(false);
       }
     }
-    setLoading(false);
   }, []);
 
   useEffect(() => {

@@ -64,19 +64,30 @@ export default function ReportPriceScreen() {
 
     setShopsLoading(true);
     setShopsError(null);
-    const result = await fetchShopsForArea(supabase, initialArea);
+    try {
+      const result = await fetchShopsForArea(supabase, initialArea);
 
-    if (latestShopsRequestIdRef.current !== requestId) {
-      return;
-    }
+      if (latestShopsRequestIdRef.current !== requestId) {
+        return;
+      }
 
-    if (result.error) {
+      if (result.error) {
+        setAreaShops([]);
+        setShopsError(result.errorMessage);
+      } else {
+        setAreaShops(result.shops);
+      }
+    } catch {
+      if (latestShopsRequestIdRef.current !== requestId) {
+        return;
+      }
       setAreaShops([]);
-      setShopsError(result.errorMessage);
-    } else {
-      setAreaShops(result.shops);
+      setShopsError("Could not reach the server. Check your internet connection and try again.");
+    } finally {
+      if (latestShopsRequestIdRef.current === requestId) {
+        setShopsLoading(false);
+      }
     }
-    setShopsLoading(false);
   }, [initialArea]);
 
   useEffect(() => {
@@ -174,6 +185,10 @@ export default function ReportPriceScreen() {
           },
         ],
       );
+    } catch {
+      const message = "Could not save your price report. Please try again.";
+      setSubmitError(message);
+      Alert.alert("Report not sent", message);
     } finally {
       isSubmittingRef.current = false;
       if (!hasSubmittedRef.current) {
