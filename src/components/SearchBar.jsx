@@ -1,8 +1,8 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useState } from "react";
-import { Pressable, StyleSheet, TextInput, View } from "react-native";
+import { Platform, Pressable, StyleSheet, TextInput, View } from "react-native";
 
-import { Colors, Radii } from "@/constants/theme";
+import { Colors, Radii, TouchTarget, Typography } from "@/constants/theme";
 
 const colors = Colors.light;
 
@@ -29,14 +29,14 @@ export default function SearchBar({
       <Ionicons
         name="search-outline"
         size={19}
-        color={focused ? colors.secondary : colors.muted}
+        color={focused ? colors.secondary : colors.mutedText}
       />
       <TextInput
         style={styles.input}
         value={value}
         onChangeText={onChangeText}
         placeholder={placeholder}
-        placeholderTextColor={colors.muted}
+        placeholderTextColor={colors.mutedText}
         editable={editable}
         autoCorrect={false}
         autoCapitalize="none"
@@ -48,12 +48,14 @@ export default function SearchBar({
       {hasValue && editable ? (
         <Pressable
           onPress={() => onChangeText("")}
-          hitSlop={8}
-          style={styles.clearButton}
+          style={({ pressed }) => [
+            styles.clearButton,
+            pressed && styles.clearButtonPressed,
+          ]}
           accessibilityRole="button"
           accessibilityLabel="Clear search"
         >
-          <Ionicons name="close-circle" size={18} color={colors.muted} />
+          <Ionicons name="close-circle" size={20} color={colors.mutedText} />
         </Pressable>
       ) : null}
     </View>
@@ -62,7 +64,7 @@ export default function SearchBar({
 
 const styles = StyleSheet.create({
   container: {
-    minHeight: 46,
+    minHeight: TouchTarget.min + 4,
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
@@ -70,22 +72,38 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: Radii.md,
-    paddingHorizontal: 13,
+    paddingLeft: 13,
+    paddingRight: 4,
   },
   containerFocused: {
     borderColor: colors.secondary,
+    borderWidth: 1.5,
   },
   containerDisabled: {
     opacity: 0.6,
   },
   input: {
     flex: 1,
-    fontSize: 14,
+    minHeight: TouchTarget.min,
+    fontSize: Typography.body,
     color: colors.text,
     paddingVertical: 10,
+    paddingRight: 6,
+    ...Platform.select({
+      web: {
+        outlineStyle: "none",
+      },
+      default: {},
+    }),
   },
   clearButton: {
+    width: TouchTarget.min,
+    height: TouchTarget.min,
     alignItems: "center",
     justifyContent: "center",
+    borderRadius: Radii.pill,
+  },
+  clearButtonPressed: {
+    backgroundColor: colors.lightGreen,
   },
 });

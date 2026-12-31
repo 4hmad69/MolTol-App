@@ -2,6 +2,7 @@ import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  FlatList,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -9,7 +10,10 @@ import {
   Text,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
 
 import SearchBar from "@/components/SearchBar";
 import { EmptyState, ErrorState, LoadingState } from "@/components/StateCard";
@@ -19,6 +23,8 @@ import {
   Radii,
   Shadows,
   Spacing,
+  TouchTarget,
+  Typography,
 } from "@/constants/theme";
 import { defaultArea, featuredProductNames, getSingleParam } from "@/data";
 import { fetchHomePriceData, supabase } from "@/lib";
@@ -27,8 +33,46 @@ import { formatCurrency } from "@/utils";
 const colors = Colors.light;
 const ALL_CATEGORIES_ID = "all";
 
+const STAPLE_CATEGORY_ORDER = [
+  "atta-chawal-and-grains",
+  "cooking-oil-and-ghee",
+  "sugar-gur-and-sweeteners",
+  "fresh-vegetables",
+  "dairy-and-eggs",
+  "meat-chicken-and-fish",
+  "daalain-and-pulses",
+  "fresh-fruits",
+  "masalay-and-spices",
+  "chai-coffee-and-beverages",
+  "bakery-biscuits-and-snacks",
+  "household-and-cleaning",
+  "personal-care",
+  "frozen-and-packaged-foods",
+  "dry-fruits-and-nuts",
+];
+
+const categoryPriorityMap = new Map(
+  STAPLE_CATEGORY_ORDER.map((slug, index) => [slug, index]),
+);
+
+function sortCategoriesByUsefulness(list) {
+  return [...list].sort((a, b) => {
+    const rankA = categoryPriorityMap.has(a.slug)
+      ? categoryPriorityMap.get(a.slug)
+      : Number.MAX_SAFE_INTEGER;
+    const rankB = categoryPriorityMap.has(b.slug)
+      ? categoryPriorityMap.get(b.slug)
+      : Number.MAX_SAFE_INTEGER;
+    if (rankA !== rankB) {
+      return rankA - rankB;
+    }
+    return String(a.name || "").localeCompare(String(b.name || ""));
+  });
+}
+
 export default function HomeScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { area } = useLocalSearchParams();
   const areaParam = getSingleParam(area);
   const [selectedArea, setSelectedArea] = useState(
@@ -44,7 +88,11 @@ export default function HomeScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [errorMessage, setErrorMessage] = useState(null);
+  const [canScrollChipsRight, setCanScrollChipsRight] = useState(false);
+
   const latestRequestIdRef = useRef(0);
+  const loadedAreaRef = useRef(null);
+  const chipsMetricsRef = useRef({ layoutWidth: 0, contentWidth: 0, offsetX: 0 });
 
   useEffect(() => {
     if (areaParam) {
@@ -52,17 +100,27 @@ export default function HomeScreen() {
     }
   }, [areaParam]);
 
+  const updateChipScrollCue = useCallback(() => {
+    const { layoutWidth, contentWidth, offsetX } = chipsMetricsRef.current;
+    const remaining = contentWidth - layoutWidth - offsetX;
+    setCanScrollChipsRight(contentWidth > layoutWidth + 4 && remaining > 8);
+  }, []);
+
   const loadHomeData = useCallback(
-    async ({ isRefresh = false } = {}) => {
+    async ({ isRefresh = false, isBackground = false } = {}) => {
       const requestId = latestRequestIdRef.current + 1;
       latestRequestIdRef.current = requestId;
 
+      const areaChanged = loadedAreaRef.current !== activeArea;
+
       if (isRefresh) {
         setRefreshing(true);
-      } else {
+      } else if (areaChanged || !isBackground) {
         setLoading(true);
-        setFeaturedSummaries([]);
-        setProductSummaries([]);
+        if (areaChanged) {
+          setFeaturedSummaries([]);
+          setProductSummaries([]);
+        }
       }
       setErrorMessage(null);
 
@@ -77,25 +135,32 @@ export default function HomeScreen() {
         }
 
         if (!result.ok) {
-          setCategories([]);
-          setFeaturedSummaries([]);
-          setProductSummaries([]);
+          if (areaChanged || !isBackground) {
+            setCategories([]);
+            setFeaturedSummaries([]);
+            setProductSummaries([]);
+          }
           setErrorMessage(result.errorMessage);
+          loadedAreaRef.current = null;
         } else {
-          setCategories(result.categories);
+          setCategories(sortCategoriesByUsefulness(result.categories));
           setFeaturedSummaries(result.featuredSummaries);
           setProductSummaries(
             result.productSummaries || result.featuredSummaries,
           );
+          loadedAreaRef.current = activeArea;
         }
       } catch {
         if (latestRequestIdRef.current !== requestId) {
           return;
         }
-        setCategories([]);
-        setFeaturedSummaries([]);
-        setProductSummaries([]);
+        if (areaChanged || !isBackground) {
+          setCategories([]);
+          setFeaturedSummaries([]);
+          setProductSummaries([]);
+        }
         setErrorMessage("Could not load prices. Check your internet");
+        loadedAreaRef.current = null;
       } finally {
         if (latestRequestIdRef.current === requestId) {
           if (isRefresh) {
@@ -111,8 +176,9 @@ export default function HomeScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      loadHomeData();
-    }, [loadHomeData]),
+      const hasLoadedSameArea = loadedAreaRef.current === activeArea;
+      loadHomeData({ isBackground: hasLoadedSameArea });
+    }, [activeArea, loadHomeData]),
   );
 
   const selectedCategory = useMemo(
@@ -157,36 +223,39 @@ export default function HomeScreen() {
     selectedCategoryId,
   ]);
 
-  const clearFilters = () => {
+  const clearFilters = useCallback(() => {
     setSearchQuery("");
     setSelectedCategoryId(ALL_CATEGORIES_ID);
-  };
+  }, []);
 
-  const openChooseArea = () => {
+  const openChooseArea = useCallback(() => {
     router.push({
       pathname: "/choose-area",
       params: { area: activeArea },
     });
-  };
+  }, [activeArea, router]);
 
-  const openItemPrices = (itemName) => {
-    router.push({
-      pathname: "/item-prices",
-      params: {
-        item: itemName,
-        area: activeArea,
-      },
-    });
-  };
+  const openItemPrices = useCallback(
+    (itemName) => {
+      router.push({
+        pathname: "/item-prices",
+        params: {
+          item: itemName,
+          area: activeArea,
+        },
+      });
+    },
+    [activeArea, router],
+  );
 
-  const openReportPrice = () => {
+  const openReportPrice = useCallback(() => {
     router.push({
       pathname: "/report-price",
       params: {
         area: activeArea,
       },
     });
-  };
+  }, [activeArea, router]);
 
   const sectionTitle = selectedCategory
     ? selectedCategory.name
@@ -195,329 +264,386 @@ export default function HomeScreen() {
       : "Everyday Staples";
 
   const sectionSubtitle = selectedCategory
-    ? `Showing prices in ${activeArea}`
+    ? `${displayedProducts.length} item${displayedProducts.length === 1 ? "" : "s"} in ${activeArea}`
     : normalizedQuery.length > 0
       ? `${displayedProducts.length} match${displayedProducts.length === 1 ? "" : "es"} in ${activeArea}`
-      : `Usual local prices in ${activeArea}`;
+      : `${featuredSummaries.length} featured staples · ${productSummaries.length} products available`;
+
+  const renderProductCard = useCallback(
+    ({ item: { product, category, summary } }) => {
+      const hasPrice = summary.hasEnoughReports;
+      const reportCount = summary.validReportCount;
+      const countText = `${reportCount} report${reportCount === 1 ? "" : "s"}`;
+      const pendingText =
+        reportCount === 0
+          ? "No reports yet"
+          : `${reportCount} of 3 reports`;
+
+      const accessibilitySummary = hasPrice
+        ? `${product.name}, ${product.unit}, usual price ${formatCurrency(summary.usualPrice)} per ${product.comparisonUnit}, ${countText}`
+        : `${product.name}, ${product.unit}, ${pendingText}`;
+
+      return (
+        <View style={styles.listItemOuter}>
+          <Pressable
+            style={({ pressed }) => [
+              styles.productCard,
+              Shadows?.card,
+              pressed && styles.productCardPressed,
+            ]}
+            onPress={() => openItemPrices(product.name)}
+            accessibilityRole="button"
+            accessibilityLabel={accessibilitySummary}
+          >
+            <View style={styles.productIconBox}>
+              <MaterialCommunityIcons
+                name={category?.icon || "basket-outline"}
+                size={23}
+                color={colors.secondary}
+              />
+            </View>
+
+            <View style={styles.productBody}>
+              <Text style={styles.productName} numberOfLines={2}>
+                {product.name}
+              </Text>
+
+              <View style={styles.metaLine}>
+                {category?.name ? (
+                  <>
+                    <Text style={styles.productCategory} numberOfLines={1}>
+                      {category.name}
+                    </Text>
+                    <Text style={styles.metaDot}>·</Text>
+                  </>
+                ) : null}
+                <Text style={styles.productUnit}>{product.unit}</Text>
+              </View>
+
+              {hasPrice ? (
+                <Text style={styles.reportMetaText}>{countText}</Text>
+              ) : null}
+            </View>
+
+            <View style={styles.priceColumn}>
+              {hasPrice ? (
+                <>
+                  <Text style={styles.priceLabel}>Usual price</Text>
+                  <Text style={styles.priceValue}>
+                    {formatCurrency(summary.usualPrice)}
+                  </Text>
+                  <Text style={styles.priceUnit}>
+                    per {product.comparisonUnit}
+                  </Text>
+                </>
+              ) : (
+                <View style={styles.insufficientBadge}>
+                  <Text style={styles.insufficientText}>{pendingText}</Text>
+                </View>
+              )}
+            </View>
+
+            <Ionicons
+              name="chevron-forward"
+              size={18}
+              color={colors.mutedText}
+            />
+          </Pressable>
+        </View>
+      );
+    },
+    [openItemPrices],
+  );
+
+  const listHeader = useMemo(
+    () => (
+      <View style={styles.listHeaderWrap}>
+        <View style={styles.chipsSection}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.chipsScroll}
+            keyboardShouldPersistTaps="handled"
+            scrollEventThrottle={16}
+            onLayout={(event) => {
+              chipsMetricsRef.current.layoutWidth =
+                event.nativeEvent.layout.width;
+              updateChipScrollCue();
+            }}
+            onContentSizeChange={(contentWidth) => {
+              chipsMetricsRef.current.contentWidth = contentWidth;
+              updateChipScrollCue();
+            }}
+            onScroll={(event) => {
+              chipsMetricsRef.current.offsetX =
+                event.nativeEvent.contentOffset.x;
+              updateChipScrollCue();
+            }}
+          >
+            <Pressable
+              style={({ pressed }) => [
+                styles.filterChip,
+                selectedCategoryId === ALL_CATEGORIES_ID &&
+                  styles.filterChipActive,
+                pressed && styles.pressed,
+              ]}
+              onPress={() => setSelectedCategoryId(ALL_CATEGORIES_ID)}
+              accessibilityRole="button"
+              accessibilityState={{
+                selected: selectedCategoryId === ALL_CATEGORIES_ID,
+              }}
+            >
+              <Ionicons
+                name="grid-outline"
+                size={15}
+                color={
+                  selectedCategoryId === ALL_CATEGORIES_ID
+                    ? colors.white
+                    : colors.secondary
+                }
+              />
+              <Text
+                style={[
+                  styles.filterChipText,
+                  selectedCategoryId === ALL_CATEGORIES_ID &&
+                    styles.filterChipTextActive,
+                ]}
+              >
+                All
+              </Text>
+            </Pressable>
+
+            {categories.map((category) => {
+              const isActive = selectedCategoryId === category.id;
+              return (
+                <Pressable
+                  key={category.id}
+                  style={({ pressed }) => [
+                    styles.filterChip,
+                    isActive && styles.filterChipActive,
+                    pressed && styles.pressed,
+                  ]}
+                  onPress={() => setSelectedCategoryId(category.id)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: isActive }}
+                >
+                  <MaterialCommunityIcons
+                    name={category.icon || "basket-outline"}
+                    size={16}
+                    color={isActive ? colors.white : colors.secondary}
+                  />
+                  <Text
+                    style={[
+                      styles.filterChipText,
+                      isActive && styles.filterChipTextActive,
+                    ]}
+                  >
+                    {category.name}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+
+          {canScrollChipsRight ? (
+            <View
+              style={styles.chipsScrollHint}
+              pointerEvents="none"
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
+            >
+              <Ionicons
+                name="chevron-forward"
+                size={15}
+                color={colors.primary}
+              />
+            </View>
+          ) : null}
+        </View>
+
+        <View style={styles.sectionBlock}>
+          <Pressable
+            style={({ pressed }) => [
+              styles.reportBanner,
+              Shadows?.elevated,
+              pressed && styles.pressed,
+            ]}
+            onPress={openReportPrice}
+            accessibilityRole="button"
+            accessibilityLabel={`Report a grocery price in ${activeArea}`}
+          >
+            <View style={styles.reportBannerIcon}>
+              <Ionicons
+                name="pricetag-outline"
+                size={21}
+                color={colors.primary}
+              />
+            </View>
+
+            <View style={styles.reportBannerCopy}>
+              <Text style={styles.reportBannerTitle}>
+                Bought groceries today?
+              </Text>
+              <Text style={styles.reportBannerSubtitle}>
+                Share a shop price in {activeArea}
+              </Text>
+            </View>
+
+            <View style={styles.reportBannerAction}>
+              <Ionicons name="add" size={16} color={colors.primary} />
+              <Text style={styles.reportBannerActionText}>Report</Text>
+            </View>
+          </Pressable>
+        </View>
+
+        <View style={styles.sectionHeaderBlock}>
+          <View style={styles.sectionHeaderText}>
+            <Text style={styles.sectionTitle}>{sectionTitle}</Text>
+            <Text style={styles.sectionSubtitle}>{sectionSubtitle}</Text>
+          </View>
+
+          {isFiltering ? (
+            <Pressable
+              onPress={clearFilters}
+              style={({ pressed }) => [
+                styles.resetChip,
+                pressed && styles.pressed,
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Reset search and category filters"
+            >
+              <Ionicons
+                name="close-outline"
+                size={16}
+                color={colors.primary}
+              />
+              <Text style={styles.resetChipText}>Reset</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      </View>
+    ),
+    [
+      activeArea,
+      canScrollChipsRight,
+      categories,
+      clearFilters,
+      isFiltering,
+      openReportPrice,
+      sectionSubtitle,
+      sectionTitle,
+      selectedCategoryId,
+      updateChipScrollCue,
+    ],
+  );
+
+  const listEmpty = useMemo(
+    () => (
+      <View style={styles.listItemOuter}>
+        <EmptyState
+          icon={isFiltering ? "search-outline" : "basket-outline"}
+          title={
+            isFiltering ? "No matching products" : "No grocery items found"
+          }
+          description={
+            isFiltering
+              ? "Try a different product name or switch back to All categories."
+              : `No grocery items are available right now for ${activeArea}.`
+          }
+          actionLabel={isFiltering ? "Clear filters" : undefined}
+          onAction={isFiltering ? clearFilters : undefined}
+        />
+      </View>
+    ),
+    [activeArea, clearFilters, isFiltering],
+  );
 
   return (
     <SafeAreaView style={styles.safeArea} edges={["top"]}>
-      <ScrollView
-        style={styles.scrollView}
-        contentContainerStyle={styles.content}
-        keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={() => loadHomeData({ isRefresh: true })}
-            tintColor={colors.secondary}
-            colors={[colors.secondary]}
-          />
-        }
-      >
-        <View style={styles.headerOuter}>
-          <View style={styles.headerInner}>
-            <View style={styles.brandRow}>
-              <View>
-                <Text style={styles.logo}>
-                  MolTol<Text style={styles.brandDot}>.</Text>
-                </Text>
-                <Text style={styles.headerSubtitle}>
-                  Neighbourhood grocery prices
-                </Text>
-              </View>
-
-              <Pressable
-                style={({ pressed }) => [
-                  styles.locationPill,
-                  pressed && styles.pressed,
-                ]}
-                onPress={openChooseArea}
-                accessibilityRole="button"
-                accessibilityLabel={`Selected area ${activeArea}. Tap to change area.`}
-              >
-                <Ionicons name="location" size={16} color={colors.secondary} />
-                <Text style={styles.locationPillText} numberOfLines={1}>
-                  {activeArea}
-                </Text>
-                <Ionicons
-                  name="chevron-down"
-                  size={15}
-                  color={colors.secondary}
-                />
-              </Pressable>
+      <View style={styles.headerOuter}>
+        <View style={styles.headerInner}>
+          <View style={styles.brandRow}>
+            <View>
+              <Text style={styles.logo}>
+                MolTol<Text style={styles.brandDot}>.</Text>
+              </Text>
+              <Text style={styles.headerSubtitle}>
+                Neighbourhood grocery prices
+              </Text>
             </View>
 
-            <SearchBar
-              value={searchQuery}
-              onChangeText={setSearchQuery}
-              placeholder="Search atta, sugar, milk, oil..."
-              accessibilityLabel="Search grocery products"
-            />
+            <Pressable
+              style={({ pressed }) => [
+                styles.locationPill,
+                pressed && styles.pressed,
+              ]}
+              onPress={openChooseArea}
+              accessibilityRole="button"
+              accessibilityLabel={`Selected area ${activeArea}. Tap to change area.`}
+            >
+              <Ionicons name="location" size={16} color={colors.secondary} />
+              <Text style={styles.locationPillText} numberOfLines={1}>
+                {activeArea}
+              </Text>
+              <Ionicons
+                name="chevron-down"
+                size={16}
+                color={colors.secondary}
+              />
+            </Pressable>
           </View>
-        </View>
 
-        {loading ? (
-          <View style={styles.section}>
+          <SearchBar
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            placeholder="Search atta, sugar, milk, oil..."
+            accessibilityLabel="Search grocery products"
+          />
+        </View>
+      </View>
+
+      {loading ? (
+        <View style={styles.centeredWrap}>
+          <View style={styles.centeredInner}>
             <LoadingState message="Loading prices" />
           </View>
-        ) : errorMessage ? (
-          <View style={styles.section}>
+        </View>
+      ) : errorMessage && productSummaries.length === 0 ? (
+        <View style={styles.centeredWrap}>
+          <View style={styles.centeredInner}>
             <ErrorState
               title={errorMessage}
               onRetry={() => loadHomeData()}
               retryLabel="Try again"
             />
           </View>
-        ) : (
-          <>
-            <View style={styles.chipsSection}>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.chipsScroll}
-                keyboardShouldPersistTaps="handled"
-              >
-                <Pressable
-                  style={({ pressed }) => [
-                    styles.filterChip,
-                    selectedCategoryId === ALL_CATEGORIES_ID &&
-                      styles.filterChipActive,
-                    pressed && styles.pressed,
-                  ]}
-                  onPress={() => setSelectedCategoryId(ALL_CATEGORIES_ID)}
-                >
-                  <Ionicons
-                    name="grid-outline"
-                    size={15}
-                    color={
-                      selectedCategoryId === ALL_CATEGORIES_ID
-                        ? colors.white
-                        : colors.secondary
-                    }
-                  />
-                  <Text
-                    style={[
-                      styles.filterChipText,
-                      selectedCategoryId === ALL_CATEGORIES_ID &&
-                        styles.filterChipTextActive,
-                    ]}
-                  >
-                    All
-                  </Text>
-                </Pressable>
-
-                {categories.map((category) => {
-                  const isActive = selectedCategoryId === category.id;
-                  return (
-                    <Pressable
-                      key={category.id}
-                      style={({ pressed }) => [
-                        styles.filterChip,
-                        isActive && styles.filterChipActive,
-                        pressed && styles.pressed,
-                      ]}
-                      onPress={() => setSelectedCategoryId(category.id)}
-                    >
-                      <MaterialCommunityIcons
-                        name={category.icon || "basket-outline"}
-                        size={16}
-                        color={isActive ? colors.white : colors.secondary}
-                      />
-                      <Text
-                        style={[
-                          styles.filterChipText,
-                          isActive && styles.filterChipTextActive,
-                        ]}
-                      >
-                        {category.name}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </ScrollView>
-            </View>
-
-            <View style={styles.section}>
-              <Pressable
-                style={({ pressed }) => [
-                  styles.reportBanner,
-                  Shadows?.elevated,
-                  pressed && styles.pressed,
-                ]}
-                onPress={openReportPrice}
-                accessibilityRole="button"
-              >
-                <View style={styles.reportBannerIcon}>
-                  <Ionicons
-                    name="pricetag-outline"
-                    size={21}
-                    color={colors.primary}
-                  />
-                </View>
-
-                <View style={styles.reportBannerCopy}>
-                  <Text style={styles.reportBannerTitle}>
-                    Bought groceries today?
-                  </Text>
-                  <Text style={styles.reportBannerSubtitle}>
-                    Share a shop price in {activeArea}
-                  </Text>
-                </View>
-
-                <View style={styles.reportBannerAction}>
-                  <Ionicons name="add" size={16} color={colors.primary} />
-                  <Text style={styles.reportBannerActionText}>Report</Text>
-                </View>
-              </Pressable>
-            </View>
-
-            <View style={styles.section}>
-              <View style={styles.sectionHeaderRow}>
-                <View style={styles.sectionHeaderText}>
-                  <Text style={styles.sectionTitle}>{sectionTitle}</Text>
-                  <Text style={styles.sectionSubtitle}>{sectionSubtitle}</Text>
-                </View>
-
-                {isFiltering ? (
-                  <Pressable
-                    onPress={clearFilters}
-                    style={({ pressed }) => [
-                      styles.resetChip,
-                      pressed && styles.pressed,
-                    ]}
-                    hitSlop={6}
-                  >
-                    <Ionicons
-                      name="close-outline"
-                      size={14}
-                      color={colors.primary}
-                    />
-                    <Text style={styles.resetChipText}>Reset</Text>
-                  </Pressable>
-                ) : (
-                  <Text style={styles.catalogCountText}>
-                    {productSummaries.length} items
-                  </Text>
-                )}
-              </View>
-
-              {displayedProducts.length > 0 ? (
-                <View style={styles.productList}>
-                  {displayedProducts.map(({ product, category, summary }) => {
-                    const hasPrice = summary.hasEnoughReports;
-                    const countLabel = `${summary.validReportCount} report${summary.validReportCount === 1 ? "" : "s"}`;
-
-                    return (
-                      <Pressable
-                        key={product.id}
-                        style={({ pressed }) => [
-                          styles.productCard,
-                          Shadows?.card,
-                          pressed && styles.productCardPressed,
-                        ]}
-                        onPress={() => openItemPrices(product.name)}
-                        accessibilityRole="button"
-                      >
-                        <View style={styles.productIconBox}>
-                          <MaterialCommunityIcons
-                            name={category?.icon || "basket-outline"}
-                            size={24}
-                            color={colors.secondary}
-                          />
-                        </View>
-
-                        <View style={styles.productBody}>
-                          <Text style={styles.productName} numberOfLines={2}>
-                            {product.name}
-                          </Text>
-                          <Text style={styles.productMeta} numberOfLines={1}>
-                            {category?.name ? `${category.name} · ` : ""}
-                            {product.unit}
-                          </Text>
-
-                          <View style={styles.reportPill}>
-                            <Ionicons
-                              name="document-text-outline"
-                              size={11}
-                              color={colors.secondary}
-                            />
-                            <Text style={styles.reportPillText}>
-                              {countLabel}
-                            </Text>
-                          </View>
-                        </View>
-
-                        <View style={styles.priceColumn}>
-                          {hasPrice ? (
-                            <>
-                              <Text style={styles.priceLabel}>Usual price</Text>
-                              <Text style={styles.priceValue}>
-                                {formatCurrency(summary.usualPrice)}
-                              </Text>
-                              <Text style={styles.priceUnit}>
-                                per {product.comparisonUnit}
-                              </Text>
-                            </>
-                          ) : (
-                            <View style={styles.insufficientBadge}>
-                              <Text style={styles.insufficientText}>
-                                Not enough
-                              </Text>
-                              <Text style={styles.insufficientText}>
-                                reports yet
-                              </Text>
-                            </View>
-                          )}
-                        </View>
-
-                        <Ionicons
-                          name="chevron-forward"
-                          size={17}
-                          color={colors.muted}
-                        />
-                      </Pressable>
-                    );
-                  })}
-                </View>
-              ) : (
-                <EmptyState
-                  icon={isFiltering ? "search-outline" : "basket-outline"}
-                  title={
-                    isFiltering
-                      ? "No matching products"
-                      : "No grocery items found"
-                  }
-                  description={
-                    isFiltering
-                      ? "Try a different product name or switch back to All categories."
-                      : `No grocery items are available right now for ${activeArea}.`
-                  }
-                  actionLabel={isFiltering ? "Clear filters" : undefined}
-                  onAction={isFiltering ? clearFilters : undefined}
-                />
-              )}
-
-              <Pressable
-                style={({ pressed }) => [
-                  styles.primaryButton,
-                  Shadows?.card,
-                  pressed && styles.pressed,
-                ]}
-                onPress={openReportPrice}
-              >
-                <Ionicons
-                  name="add-circle-outline"
-                  size={19}
-                  color={colors.white}
-                />
-                <Text style={styles.primaryButtonText}>Report a Price</Text>
-              </Pressable>
-            </View>
-          </>
-        )}
-      </ScrollView>
+        </View>
+      ) : (
+        <FlatList
+          data={displayedProducts}
+          keyExtractor={(item) => item.product.id}
+          renderItem={renderProductCard}
+          ListHeaderComponent={listHeader}
+          ListEmptyComponent={listEmpty}
+          contentContainerStyle={[
+            styles.listContent,
+            { paddingBottom: Spacing.four + insets.bottom },
+          ]}
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
+          initialNumToRender={10}
+          maxToRenderPerBatch={12}
+          windowSize={7}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => loadHomeData({ isRefresh: true })}
+              tintColor={colors.secondary}
+              colors={[colors.secondary]}
+            />
+          }
+        />
+      )}
     </SafeAreaView>
   );
 }
@@ -526,13 +652,6 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: colors.background,
-  },
-  scrollView: {
-    flex: 1,
-  },
-  content: {
-    alignItems: "center",
-    paddingBottom: Spacing.five,
   },
   headerOuter: {
     width: "100%",
@@ -545,15 +664,15 @@ const styles = StyleSheet.create({
     width: "100%",
     maxWidth: MaxContentWidth,
     paddingHorizontal: Spacing.three,
-    paddingTop: Spacing.three,
-    paddingBottom: 14,
-    gap: 14,
+    paddingTop: Spacing.two + 4,
+    paddingBottom: Spacing.two + 4,
+    gap: Spacing.two + 4,
   },
   brandRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    gap: 12,
+    gap: Spacing.two + 4,
   },
   logo: {
     fontSize: 24,
@@ -565,11 +684,12 @@ const styles = StyleSheet.create({
     color: colors.accent,
   },
   headerSubtitle: {
-    fontSize: 12,
-    color: colors.muted,
-    marginTop: 1,
+    fontSize: Typography.caption,
+    color: colors.mutedText,
+    marginTop: Spacing.half,
   },
   locationPill: {
+    minHeight: TouchTarget.min,
     maxWidth: "56%",
     flexDirection: "row",
     alignItems: "center",
@@ -578,25 +698,58 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: Radii.pill,
-    paddingVertical: 8,
-    paddingHorizontal: 12,
+    paddingVertical: Spacing.two,
+    paddingHorizontal: 13,
   },
   locationPillText: {
-    fontSize: 13,
+    fontSize: Typography.subtitle,
     fontWeight: "700",
     color: colors.primary,
     flexShrink: 1,
   },
-  chipsSection: {
+  centeredWrap: {
+    flex: 1,
+    alignItems: "center",
+  },
+  centeredInner: {
     width: "100%",
     maxWidth: MaxContentWidth,
-    paddingTop: 14,
+    paddingHorizontal: Spacing.three,
+    paddingTop: Spacing.three,
+  },
+  listContent: {
+    flexGrow: 1,
+  },
+  listHeaderWrap: {
+    width: "100%",
+    maxWidth: MaxContentWidth,
+    alignSelf: "center",
+  },
+  chipsSection: {
+    position: "relative",
+    width: "100%",
+    paddingTop: Spacing.two + 4,
   },
   chipsScroll: {
-    paddingHorizontal: Spacing.three,
-    gap: 8,
+    paddingLeft: Spacing.three,
+    paddingRight: Spacing.five,
+    gap: Spacing.two,
+  },
+  chipsScrollHint: {
+    position: "absolute",
+    right: Spacing.two,
+    top: Spacing.two + 10,
+    width: 30,
+    height: 30,
+    borderRadius: Radii.pill,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: "center",
+    justifyContent: "center",
   },
   filterChip: {
+    minHeight: TouchTarget.min,
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
@@ -604,15 +757,15 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: Radii.pill,
-    paddingVertical: 8,
-    paddingHorizontal: 13,
+    paddingVertical: Spacing.two,
+    paddingHorizontal: 14,
   },
   filterChipActive: {
     backgroundColor: colors.primary,
     borderColor: colors.primary,
   },
   filterChipText: {
-    fontSize: 12,
+    fontSize: Typography.subtitle,
     fontWeight: "600",
     color: colors.text,
   },
@@ -620,16 +773,15 @@ const styles = StyleSheet.create({
     color: colors.white,
     fontWeight: "700",
   },
-  section: {
+  sectionBlock: {
     width: "100%",
-    maxWidth: MaxContentWidth,
     paddingHorizontal: Spacing.three,
     paddingTop: Spacing.three,
   },
   reportBanner: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
+    gap: Spacing.two + 4,
     backgroundColor: colors.primary,
     borderRadius: Radii.lg,
     paddingVertical: 14,
@@ -647,74 +799,81 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   reportBannerTitle: {
-    fontSize: 14,
+    fontSize: Typography.body,
     fontWeight: "700",
     color: colors.white,
   },
   reportBannerSubtitle: {
-    fontSize: 12,
+    fontSize: Typography.caption,
     color: colors.lightGreen,
-    marginTop: 2,
+    marginTop: Spacing.half,
   },
   reportBannerAction: {
+    minHeight: 34,
     flexDirection: "row",
     alignItems: "center",
     gap: 3,
     backgroundColor: colors.accent,
     borderRadius: Radii.pill,
-    paddingVertical: 7,
+    paddingVertical: 6,
     paddingHorizontal: 12,
   },
   reportBannerActionText: {
-    fontSize: 12,
+    fontSize: Typography.caption,
     fontWeight: "800",
     color: colors.primary,
   },
-  sectionHeaderRow: {
+  sectionHeaderBlock: {
+    width: "100%",
     flexDirection: "row",
-    alignItems: "flex-end",
+    alignItems: "center",
     justifyContent: "space-between",
     gap: 10,
-    marginBottom: 12,
+    paddingHorizontal: Spacing.three,
+    paddingTop: Spacing.three + 2,
+    paddingBottom: Spacing.two + 2,
   },
   sectionHeaderText: {
     flex: 1,
   },
   sectionTitle: {
-    fontSize: 18,
+    fontSize: Typography.title,
     fontWeight: "800",
     color: colors.primary,
     letterSpacing: -0.3,
   },
   sectionSubtitle: {
-    fontSize: 12,
-    color: colors.muted,
-    marginTop: 2,
-  },
-  catalogCountText: {
-    fontSize: 12,
-    fontWeight: "600",
-    color: colors.muted,
-    paddingBottom: 2,
+    fontSize: Typography.caption,
+    color: colors.mutedText,
+    marginTop: Spacing.half,
+    ...Typography.tabularNums,
   },
   resetChip: {
+    minHeight: TouchTarget.min,
     flexDirection: "row",
     alignItems: "center",
     gap: 3,
     backgroundColor: colors.lightGreen,
+    borderWidth: 1,
+    borderColor: colors.accent,
     borderRadius: Radii.pill,
-    paddingVertical: 5,
-    paddingHorizontal: 10,
+    paddingVertical: Spacing.two,
+    paddingHorizontal: 14,
   },
   resetChipText: {
-    fontSize: 12,
+    fontSize: Typography.subtitle,
     fontWeight: "700",
     color: colors.primary,
   },
-  productList: {
-    gap: 10,
+  listItemOuter: {
+    width: "100%",
+    maxWidth: MaxContentWidth,
+    alignSelf: "center",
+    paddingHorizontal: Spacing.three,
+    marginBottom: 10,
   },
   productCard: {
+    minHeight: 74,
     flexDirection: "row",
     alignItems: "center",
     gap: 11,
@@ -722,7 +881,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: Radii.lg,
-    padding: 13,
+    paddingVertical: 13,
+    paddingHorizontal: 13,
   },
   productCardPressed: {
     backgroundColor: colors.lightGreen,
@@ -739,83 +899,78 @@ const styles = StyleSheet.create({
   productBody: {
     flex: 1,
     minWidth: 0,
+    gap: 3,
   },
   productName: {
-    fontSize: 14,
+    fontSize: Typography.body,
     fontWeight: "700",
     color: colors.primary,
     lineHeight: 19,
   },
-  productMeta: {
-    fontSize: 11,
-    color: colors.muted,
-    marginTop: 2,
-  },
-  reportPill: {
-    alignSelf: "flex-start",
+  metaLine: {
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
-    backgroundColor: colors.background,
-    borderRadius: Radii.pill,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    marginTop: 6,
+    minWidth: 0,
   },
-  reportPillText: {
-    fontSize: 10,
+  productCategory: {
+    fontSize: Typography.caption,
+    color: colors.mutedText,
+    flexShrink: 1,
+  },
+  metaDot: {
+    fontSize: Typography.caption,
+    color: colors.mutedText,
+    flexShrink: 0,
+  },
+  productUnit: {
+    fontSize: Typography.caption,
+    fontWeight: "600",
+    color: colors.text,
+    flexShrink: 0,
+    ...Typography.tabularNums,
+  },
+  reportMetaText: {
+    fontSize: Typography.caption,
     fontWeight: "600",
     color: colors.secondary,
+    marginTop: 1,
+    ...Typography.tabularNums,
   },
   priceColumn: {
     alignItems: "flex-end",
-    marginLeft: 4,
+    flexShrink: 0,
+    marginLeft: 2,
   },
   priceLabel: {
-    fontSize: 10,
-    color: colors.muted,
+    fontSize: Typography.caption,
+    color: colors.mutedText,
   },
   priceValue: {
-    fontSize: 16,
+    fontSize: Typography.price,
     fontWeight: "800",
     color: colors.secondary,
-    marginTop: 2,
+    marginTop: 1,
+    ...Typography.tabularNums,
   },
   priceUnit: {
-    fontSize: 10,
-    color: colors.muted,
-    marginTop: 1,
+    fontSize: Typography.caption,
+    color: colors.mutedText,
   },
   insufficientBadge: {
     backgroundColor: colors.background,
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: Radii.sm,
-    paddingHorizontal: 8,
-    paddingVertical: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 6,
     alignItems: "center",
   },
   insufficientText: {
-    fontSize: 10,
+    fontSize: Typography.caption,
     fontWeight: "600",
-    color: colors.muted,
-    lineHeight: 13,
-  },
-  primaryButton: {
-    backgroundColor: colors.secondary,
-    minHeight: 50,
-    paddingHorizontal: 22,
-    borderRadius: Radii.md,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    marginTop: Spacing.four,
-  },
-  primaryButtonText: {
-    color: colors.white,
-    fontSize: 14,
-    fontWeight: "700",
+    color: colors.mutedText,
+    ...Typography.tabularNums,
   },
   pressed: {
     opacity: 0.86,

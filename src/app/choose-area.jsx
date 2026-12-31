@@ -10,7 +10,10 @@ import {
   Text,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from 'react-native-safe-area-context';
 
 import SearchBar from '@/components/SearchBar';
 import { EmptyState, ErrorState, LoadingState } from '@/components/StateCard';
@@ -20,6 +23,8 @@ import {
   Radii,
   Shadows,
   Spacing,
+  TouchTarget,
+  Typography,
 } from '@/constants/theme';
 import { defaultArea, getSingleParam } from '@/data';
 import { fetchAreas, supabase } from '@/lib';
@@ -28,6 +33,7 @@ const colors = Colors.light;
 
 export default function ChooseAreaScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { area } = useLocalSearchParams();
   const initialArea = getSingleParam(area, defaultArea.name);
   const [selectedArea, setSelectedArea] = useState(initialArea);
@@ -184,7 +190,7 @@ export default function ChooseAreaScreen() {
                   <View style={styles.selectedSummaryPill}>
                     <Ionicons
                       name="checkmark-circle"
-                      size={13}
+                      size={14}
                       color={colors.secondary}
                     />
                     <Text
@@ -197,7 +203,10 @@ export default function ChooseAreaScreen() {
                 </View>
 
                 {filteredAreas.length > 0 ? (
-                  <View style={styles.areaList}>
+                  <View
+                    style={styles.areaList}
+                    accessibilityRole="radiogroup"
+                  >
                     {filteredAreas.map((areaItem) => {
                       const isSelected = selectedArea === areaItem.name;
 
@@ -212,7 +221,12 @@ export default function ChooseAreaScreen() {
                           ]}
                           onPress={() => setSelectedArea(areaItem.name)}
                           accessibilityRole="radio"
-                          accessibilityState={{ selected: isSelected }}
+                          accessibilityState={{ checked: isSelected }}
+                          accessibilityLabel={
+                            isSelected
+                              ? `${areaItem.name}, selected neighbourhood`
+                              : areaItem.name
+                          }
                         >
                           <View
                             style={[
@@ -279,7 +293,12 @@ export default function ChooseAreaScreen() {
           </ScrollView>
 
           <View style={styles.bottomOuter}>
-            <View style={styles.bottomInner}>
+            <View
+              style={[
+                styles.bottomInner,
+                { paddingBottom: Math.max(insets.bottom, 13) },
+              ]}
+            >
               <Pressable
                 style={({ pressed }) => [
                   styles.continueButton,
@@ -293,6 +312,7 @@ export default function ChooseAreaScreen() {
                 }
                 onPress={confirmArea}
                 accessibilityRole="button"
+                accessibilityLabel={`Continue to ${selectedArea}`}
               >
                 <Text style={styles.continueButtonText} numberOfLines={1}>
                   Continue to {selectedArea}
@@ -340,11 +360,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 12,
+    gap: Spacing.two + 4,
   },
   backButton: {
-    width: 40,
-    height: 40,
+    width: TouchTarget.min,
+    height: TouchTarget.min,
     borderRadius: 12,
     backgroundColor: colors.lightGreen,
     alignItems: 'center',
@@ -355,17 +375,17 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   headerTitle: {
-    fontSize: 18,
+    fontSize: Typography.title,
     fontWeight: '800',
     color: colors.primary,
   },
   headerSubtitle: {
-    fontSize: 11,
-    color: colors.muted,
-    marginTop: 1,
+    fontSize: Typography.caption,
+    color: colors.mutedText,
+    marginTop: Spacing.half,
   },
   headerSpacer: {
-    width: 40,
+    width: TouchTarget.min,
   },
   scrollView: {
     flex: 1,
@@ -375,12 +395,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: Spacing.three,
     paddingTop: Spacing.three,
-    paddingBottom: Spacing.five,
+    paddingBottom: Spacing.four,
   },
   listWrapper: {
     width: '100%',
     maxWidth: MaxContentWidth,
-    gap: 12,
+    gap: Spacing.two + 4,
   },
   metaRow: {
     flexDirection: 'row',
@@ -389,22 +409,23 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   metaLabel: {
-    fontSize: 12,
+    fontSize: Typography.caption,
     fontWeight: '600',
-    color: colors.muted,
+    color: colors.mutedText,
+    ...Typography.tabularNums,
   },
   selectedSummaryPill: {
     maxWidth: '58%',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: Spacing.one,
     backgroundColor: colors.lightGreen,
     borderRadius: Radii.pill,
-    paddingVertical: 4,
+    paddingVertical: 5,
     paddingHorizontal: 10,
   },
   selectedSummaryText: {
-    fontSize: 11,
+    fontSize: Typography.caption,
     fontWeight: '700',
     color: colors.primary,
     flexShrink: 1,
@@ -423,7 +444,7 @@ const styles = StyleSheet.create({
     borderRadius: Radii.lg,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: Spacing.two + 4,
   },
   areaCardSelected: {
     borderColor: colors.secondary,
@@ -454,10 +475,10 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   areaSelectedHint: {
-    fontSize: 11,
+    fontSize: Typography.caption,
     fontWeight: '600',
     color: colors.secondary,
-    marginTop: 2,
+    marginTop: Spacing.half,
   },
   radioCircle: {
     width: 24,
@@ -484,7 +505,7 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: MaxContentWidth,
     paddingHorizontal: Spacing.three,
-    paddingVertical: 13,
+    paddingTop: 13,
   },
   continueButton: {
     width: '100%',
@@ -495,11 +516,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
+    gap: Spacing.two,
   },
   continueButtonText: {
     color: colors.white,
-    fontSize: 14,
+    fontSize: Typography.body,
     fontWeight: '700',
     flexShrink: 1,
   },

@@ -11,7 +11,10 @@ import {
   Text,
   View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from 'react-native-safe-area-context';
 
 import SearchBar from '@/components/SearchBar';
 import { EmptyState, ErrorState, LoadingState } from '@/components/StateCard';
@@ -21,6 +24,8 @@ import {
   Radii,
   Shadows,
   Spacing,
+  TouchTarget,
+  Typography,
 } from '@/constants/theme';
 import { defaultArea, defaultProduct, getSingleParam } from '@/data';
 import { fetchItemPriceData, supabase } from '@/lib';
@@ -30,6 +35,7 @@ const colors = Colors.light;
 
 export default function ItemPricesScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { item, area } = useLocalSearchParams();
 
   const itemParam = getSingleParam(item, defaultProduct.name);
@@ -167,7 +173,10 @@ export default function ItemPricesScreen() {
 
           <ScrollView
             style={styles.scrollView}
-            contentContainerStyle={styles.content}
+            contentContainerStyle={[
+              styles.content,
+              { paddingBottom: Math.max(insets.bottom + 20, Spacing.five) },
+            ]}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
             refreshControl={
@@ -193,7 +202,7 @@ export default function ItemPricesScreen() {
                   <View style={styles.productIconBox}>
                     <Ionicons
                       name="basket-outline"
-                      size={28}
+                      size={27}
                       color={colors.secondary}
                     />
                   </View>
@@ -242,13 +251,14 @@ export default function ItemPricesScreen() {
                       </Text>
                     </View>
                   ) : (
-                    <View style={styles.notEnoughBox}>
-                      <Text style={styles.notEnoughTitle}>
-                        Not enough reports yet
-                      </Text>
-                      <Text style={styles.notEnoughSubtitle}>
-                        At least 3 valid reports are needed to calculate a usual
-                        price.
+                    <View style={styles.notEnoughStrip}>
+                      <Ionicons
+                        name="information-circle-outline"
+                        size={18}
+                        color={colors.secondary}
+                      />
+                      <Text style={styles.notEnoughText}>
+                        Not enough reports yet · need 3 valid reports
                       </Text>
                     </View>
                   )}
@@ -257,7 +267,7 @@ export default function ItemPricesScreen() {
                     <View style={styles.outlierPill}>
                       <Ionicons
                         name="shield-checkmark-outline"
-                        size={13}
+                        size={14}
                         color={colors.secondary}
                       />
                       <Text style={styles.outlierNote}>
@@ -284,11 +294,12 @@ export default function ItemPricesScreen() {
                           styles.resetChip,
                           pressed && styles.pressed,
                         ]}
-                        hitSlop={6}
+                        accessibilityRole="button"
+                        accessibilityLabel="Clear shop search"
                       >
                         <Ionicons
                           name="close-outline"
-                          size={14}
+                          size={16}
                           color={colors.primary}
                         />
                         <Text style={styles.resetChipText}>Reset</Text>
@@ -328,10 +339,14 @@ export default function ItemPricesScreen() {
                           canHighlightCheapest &&
                           shop.price === cheapestPrice &&
                           !flagged;
+                        const recentLabel = `${shop.recentReports} recent report${shop.recentReports === 1 ? '' : 's'}`;
+                        const shopA11yLabel = `${shop.name}, ${formatPrice(shop.price)} per ${unitLabel}, ${recentLabel}${isCheapest ? ', cheapest shop' : ''}${flagged ? ', above usual price' : ''}`;
 
                         return (
                           <View
                             key={shop.id || shop.name}
+                            accessible
+                            accessibilityLabel={shopA11yLabel}
                             style={[
                               styles.shopCard,
                               Shadows?.card,
@@ -362,8 +377,7 @@ export default function ItemPricesScreen() {
                                   {shop.name}
                                 </Text>
                                 <Text style={styles.shopReportCount}>
-                                  {shop.recentReports} recent report
-                                  {shop.recentReports === 1 ? '' : 's'}
+                                  {recentLabel}
                                 </Text>
                               </View>
 
@@ -426,6 +440,7 @@ export default function ItemPricesScreen() {
                   ]}
                   onPress={handleReportPrice}
                   accessibilityRole="button"
+                  accessibilityLabel={`Report a price for ${productName} in ${currentAreaName}`}
                 >
                   <Ionicons
                     name="add-circle-outline"
@@ -469,23 +484,23 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     paddingHorizontal: Spacing.three,
     paddingVertical: 13,
-    gap: 12,
+    gap: Spacing.two + 4,
   },
   backButton: {
-    width: 40,
-    height: 40,
+    width: TouchTarget.min,
+    height: TouchTarget.min,
     borderRadius: 12,
     backgroundColor: colors.lightGreen,
     alignItems: 'center',
     justifyContent: 'center',
   },
   headerTitle: {
-    fontSize: 18,
+    fontSize: Typography.title,
     fontWeight: '800',
     color: colors.primary,
   },
   headerSpacer: {
-    width: 40,
+    width: TouchTarget.min,
   },
   scrollView: {
     flex: 1,
@@ -495,7 +510,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: Spacing.three,
     paddingTop: Spacing.three,
-    paddingBottom: Spacing.five,
   },
   bodyWrapper: {
     width: '100%',
@@ -513,8 +527,8 @@ const styles = StyleSheet.create({
     padding: 15,
   },
   productIconBox: {
-    width: 58,
-    height: 58,
+    width: 54,
+    height: 54,
     borderRadius: 16,
     backgroundColor: colors.lightGreen,
     alignItems: 'center',
@@ -522,7 +536,7 @@ const styles = StyleSheet.create({
   },
   productCopy: {
     flex: 1,
-    gap: 4,
+    gap: Spacing.one,
   },
   productName: {
     fontSize: 19,
@@ -531,22 +545,23 @@ const styles = StyleSheet.create({
     lineHeight: 24,
   },
   productUnit: {
-    fontSize: 12,
-    color: colors.muted,
+    fontSize: Typography.caption,
+    color: colors.mutedText,
+    ...Typography.tabularNums,
   },
   areaBadge: {
     alignSelf: 'flex-start',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: Spacing.one,
     backgroundColor: colors.lightGreen,
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: Radii.pill,
-    marginTop: 4,
+    marginTop: 2,
   },
   areaBadgeText: {
-    fontSize: 11,
+    fontSize: Typography.caption,
     fontWeight: '700',
     color: colors.secondary,
   },
@@ -555,7 +570,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: Radii.lg,
-    padding: 16,
+    padding: 15,
     gap: 10,
   },
   usualPriceTopRow: {
@@ -565,7 +580,7 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   usualPriceLabel: {
-    fontSize: 13,
+    fontSize: Typography.subtitle,
     fontWeight: '700',
     color: colors.primary,
     textTransform: 'uppercase',
@@ -574,49 +589,51 @@ const styles = StyleSheet.create({
   reportCountPill: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: Spacing.one,
     backgroundColor: colors.background,
     borderRadius: Radii.pill,
-    paddingHorizontal: 9,
+    paddingHorizontal: 10,
     paddingVertical: 4,
   },
   reportCountPillText: {
-    fontSize: 11,
+    fontSize: Typography.caption,
     fontWeight: '600',
     color: colors.secondary,
+    ...Typography.tabularNums,
   },
   usualPriceValueRow: {
     flexDirection: 'row',
     alignItems: 'baseline',
-    gap: 8,
+    gap: Spacing.two,
     paddingVertical: 2,
   },
   usualPriceValue: {
-    fontSize: 32,
+    fontSize: Typography.heroPrice,
     fontWeight: '800',
     color: colors.primary,
     letterSpacing: -0.6,
+    ...Typography.tabularNums,
   },
   usualPriceUnit: {
-    fontSize: 13,
+    fontSize: Typography.subtitle,
     fontWeight: '600',
-    color: colors.muted,
+    color: colors.mutedText,
   },
-  notEnoughBox: {
+  notEnoughStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
     backgroundColor: colors.background,
-    borderRadius: Radii.md,
-    padding: 12,
-    gap: 3,
+    borderRadius: Radii.sm,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
   },
-  notEnoughTitle: {
-    fontSize: 15,
-    fontWeight: '700',
+  notEnoughText: {
+    flex: 1,
+    fontSize: Typography.subtitle,
+    fontWeight: '600',
     color: colors.primary,
-  },
-  notEnoughSubtitle: {
-    fontSize: 12,
-    color: colors.muted,
-    lineHeight: 17,
+    lineHeight: 18,
   },
   outlierPill: {
     alignSelf: 'flex-start',
@@ -629,17 +646,18 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
   },
   outlierNote: {
-    fontSize: 11,
+    fontSize: Typography.caption,
     fontWeight: '600',
     color: colors.secondary,
+    ...Typography.tabularNums,
   },
   shopSection: {
     gap: 11,
-    marginTop: 4,
+    marginTop: 2,
   },
   sectionHeaderRow: {
     flexDirection: 'row',
-    alignItems: 'flex-end',
+    alignItems: 'center',
     justifyContent: 'space-between',
     gap: 10,
   },
@@ -647,26 +665,29 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   sectionTitle: {
-    fontSize: 18,
+    fontSize: Typography.title,
     fontWeight: '800',
     color: colors.primary,
   },
   sectionSubtitle: {
-    fontSize: 12,
-    color: colors.muted,
-    marginTop: 2,
+    fontSize: Typography.caption,
+    color: colors.mutedText,
+    marginTop: Spacing.half,
   },
   resetChip: {
+    minHeight: TouchTarget.min,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 3,
     backgroundColor: colors.lightGreen,
+    borderWidth: 1,
+    borderColor: colors.accent,
     borderRadius: Radii.pill,
-    paddingVertical: 5,
-    paddingHorizontal: 10,
+    paddingVertical: Spacing.two,
+    paddingHorizontal: 14,
   },
   resetChipText: {
-    fontSize: 12,
+    fontSize: Typography.subtitle,
     fontWeight: '700',
     color: colors.primary,
   },
@@ -677,6 +698,7 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   shopCard: {
+    minHeight: 72,
     backgroundColor: colors.white,
     borderWidth: 1,
     borderColor: colors.border,
@@ -688,7 +710,7 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
   },
   shopCardFlagged: {
-    borderColor: '#E5B4AE',
+    borderColor: colors.dangerBorder,
   },
   shopTop: {
     flexDirection: 'row',
@@ -708,66 +730,70 @@ const styles = StyleSheet.create({
   },
   shopDetails: {
     flex: 1,
+    minWidth: 0,
   },
   shopName: {
-    fontSize: 14,
+    fontSize: Typography.body,
     fontWeight: '700',
     color: colors.primary,
     lineHeight: 19,
   },
   shopReportCount: {
-    fontSize: 11,
-    color: colors.muted,
-    marginTop: 3,
+    fontSize: Typography.caption,
+    color: colors.mutedText,
+    marginTop: 2,
+    ...Typography.tabularNums,
   },
   shopPriceCol: {
     alignItems: 'flex-end',
+    flexShrink: 0,
   },
   shopPrice: {
-    fontSize: 17,
+    fontSize: Typography.price,
     fontWeight: '800',
     color: colors.secondary,
+    ...Typography.tabularNums,
   },
   shopPriceCheapest: {
     color: colors.primary,
   },
   shopPriceUnit: {
-    fontSize: 10,
-    color: colors.muted,
-    marginTop: 2,
+    fontSize: Typography.caption,
+    color: colors.mutedText,
+    marginTop: 1,
   },
   badgeRow: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 8,
-    marginTop: 11,
+    gap: Spacing.two,
+    marginTop: 10,
   },
   cheapestBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: Spacing.one,
     backgroundColor: colors.successBg,
-    paddingHorizontal: 9,
+    paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: Radii.sm,
   },
   cheapestBadgeText: {
     color: colors.successText,
-    fontSize: 11,
+    fontSize: Typography.caption,
     fontWeight: '700',
   },
   warningBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: Spacing.one,
     backgroundColor: colors.dangerBg,
-    paddingHorizontal: 9,
+    paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: Radii.sm,
   },
   warningBadgeText: {
     color: colors.dangerText,
-    fontSize: 11,
+    fontSize: Typography.caption,
     fontWeight: '700',
   },
   reportButton: {
@@ -778,11 +804,11 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
-    marginTop: 6,
+    gap: Spacing.two,
+    marginTop: 4,
   },
   reportButtonText: {
-    fontSize: 14,
+    fontSize: Typography.body,
     fontWeight: '700',
     color: colors.white,
   },

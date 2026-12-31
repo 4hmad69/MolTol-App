@@ -1,15 +1,27 @@
+import { DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 
-import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
-import { useColorScheme } from 'react-native';
-
+import { Colors } from '@/constants/theme';
 import { useAnonymousAuth } from '@/hooks/use-anonymous-auth';
 
+const MolTolLightTheme = {
+  ...DefaultTheme,
+  dark: false,
+  colors: {
+    ...DefaultTheme.colors,
+    primary: Colors.light.secondary,
+    background: Colors.light.background,
+    card: Colors.light.white,
+    text: Colors.light.text,
+    border: Colors.light.border,
+    notification: Colors.light.secondary,
+  },
+};
+
 export default function RootLayout() {
-  const colorScheme = useColorScheme();
   useAnonymousAuth();
 
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
+    <ThemeProvider value={MolTolLightTheme}>
       <Stack screenOptions={{ headerShown: false }}>
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="choose-area" />

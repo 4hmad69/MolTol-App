@@ -1,19 +1,17 @@
-
 import { NativeTabs } from 'expo-router/native-tabs';
-import { useColorScheme } from 'react-native';
 
 import { Colors } from '@/constants/theme';
 
-export default function AppTabs() {
-  const scheme = useColorScheme();
-  const colors = Colors[scheme === 'dark' ? 'dark' : 'light'];
+const colors = Colors.light;
 
+export default function AppTabs() {
   return (
     <NativeTabs
-      backgroundColor={colors.background}
-      indicatorColor={colors.lightBlue}
+      backgroundColor={colors.white}
+      indicatorColor={colors.lightGreen}
       labelStyle={{
-        selected: { color: colors.secondary },
+        default: { color: colors.mutedText },
+        selected: { color: colors.primary },
       }}
     >
       <NativeTabs.Trigger name="index">

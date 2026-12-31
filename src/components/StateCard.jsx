@@ -7,13 +7,20 @@ import {
   View,
 } from "react-native";
 
-import { Colors, Radii, Shadows, Spacing } from "@/constants/theme";
+import {
+  Colors,
+  Radii,
+  Shadows,
+  Spacing,
+  TouchTarget,
+  Typography,
+} from "@/constants/theme";
 
 const colors = Colors.light;
 
 export function LoadingState({ message = "Loading prices" }) {
   return (
-    <View style={styles.loadingWrap}>
+    <View style={styles.loadingWrap} accessibilityLiveRegion="polite">
       <ActivityIndicator size="large" color={colors.secondary} />
       <Text style={styles.loadingText}>{message}</Text>
     </View>
@@ -26,7 +33,7 @@ export function ErrorState({
   retryLabel = "Try again",
 }) {
   return (
-    <View style={[styles.card, Shadows?.card]}>
+    <View style={[styles.card, Shadows?.card]} accessibilityRole="alert">
       <View style={[styles.iconCircle, styles.errorIconCircle]}>
         <Ionicons
           name="cloud-offline-outline"
@@ -44,7 +51,7 @@ export function ErrorState({
           onPress={onRetry}
           accessibilityRole="button"
         >
-          <Ionicons name="refresh-outline" size={16} color={colors.white} />
+          <Ionicons name="refresh-outline" size={17} color={colors.white} />
           <Text style={styles.primaryButtonText}>{retryLabel}</Text>
         </Pressable>
       ) : null}
@@ -90,12 +97,12 @@ const styles = StyleSheet.create({
     paddingVertical: Spacing.six,
     alignItems: "center",
     justifyContent: "center",
-    gap: 12,
+    gap: Spacing.two + 4,
   },
   loadingText: {
-    fontSize: 14,
+    fontSize: Typography.body,
     fontWeight: "600",
-    color: colors.muted,
+    color: colors.mutedText,
   },
   card: {
     width: "100%",
@@ -104,9 +111,9 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     borderRadius: Radii.lg,
     paddingHorizontal: Spacing.four,
-    paddingVertical: 28,
+    paddingVertical: Spacing.four + 4,
     alignItems: "center",
-    gap: 10,
+    gap: Spacing.two + 2,
   },
   iconCircle: {
     width: 52,
@@ -115,13 +122,13 @@ const styles = StyleSheet.create({
     backgroundColor: colors.lightGreen,
     alignItems: "center",
     justifyContent: "center",
-    marginBottom: 2,
+    marginBottom: Spacing.half,
   },
   errorIconCircle: {
     backgroundColor: colors.dangerBg,
   },
   errorTitle: {
-    fontSize: 14,
+    fontSize: Typography.body,
     fontWeight: "700",
     color: colors.dangerText,
     textAlign: "center",
@@ -134,39 +141,42 @@ const styles = StyleSheet.create({
     textAlign: "center",
   },
   emptyDescription: {
-    fontSize: 13,
-    color: colors.muted,
+    fontSize: Typography.subtitle,
+    color: colors.mutedText,
     textAlign: "center",
     lineHeight: 19,
   },
   primaryButton: {
+    minHeight: TouchTarget.min,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 7,
+    gap: Spacing.two - 1,
     backgroundColor: colors.secondary,
     borderRadius: Radii.sm,
-    paddingVertical: 11,
-    paddingHorizontal: 20,
-    marginTop: 4,
+    paddingVertical: 10,
+    paddingHorizontal: Spacing.four - 2,
+    marginTop: Spacing.one,
   },
   primaryButtonText: {
     color: colors.white,
-    fontSize: 13,
+    fontSize: Typography.body,
     fontWeight: "700",
   },
   secondaryButton: {
+    minHeight: TouchTarget.min,
+    justifyContent: "center",
     backgroundColor: colors.lightGreen,
     borderWidth: 1,
     borderColor: colors.accent,
     borderRadius: Radii.sm,
-    paddingVertical: 9,
-    paddingHorizontal: 18,
-    marginTop: 4,
+    paddingVertical: 10,
+    paddingHorizontal: 20,
+    marginTop: Spacing.one,
   },
   secondaryButtonText: {
     color: colors.primary,
-    fontSize: 13,
+    fontSize: Typography.body,
     fontWeight: "700",
   },
   pressed: {

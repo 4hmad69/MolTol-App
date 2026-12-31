@@ -13,7 +13,10 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
 
 import SearchBar from "@/components/SearchBar";
 import {
@@ -22,6 +25,8 @@ import {
   Radii,
   Shadows,
   Spacing,
+  TouchTarget,
+  Typography,
 } from "@/constants/theme";
 import {
   categories,
@@ -58,6 +63,7 @@ function getQuantityPresets(comparisonUnit) {
 
 export default function ReportPriceScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { item, area } = useLocalSearchParams();
 
   const initialArea = getSingleParam(area, defaultArea.name);
@@ -84,10 +90,37 @@ export default function ReportPriceScreen() {
   const [price, setPrice] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState(null);
+  const [fieldErrors, setFieldErrors] = useState({});
+  const [focusedInput, setFocusedInput] = useState(null);
 
   const isSubmittingRef = useRef(false);
   const hasSubmittedRef = useRef(false);
   const latestShopsRequestIdRef = useRef(0);
+  const scrollViewRef = useRef(null);
+  const sectionOffsetsRef = useRef({});
+
+  const scrollToField = useCallback((field) => {
+    const sectionKey =
+      field === "price" || field === "quantity" ? "details" : field;
+    const y = sectionOffsetsRef.current[sectionKey];
+    if (typeof y === "number") {
+      scrollViewRef.current?.scrollTo({
+        y: Math.max(0, y - 12),
+        animated: true,
+      });
+    }
+  }, []);
+
+  const clearFieldError = useCallback((field) => {
+    setFieldErrors((prev) => {
+      if (!prev[field]) {
+        return prev;
+      }
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  }, []);
 
   const loadShops = useCallback(async () => {
     const requestId = latestShopsRequestIdRef.current + 1;
@@ -201,6 +234,8 @@ export default function ReportPriceScreen() {
     setSelectedCategoryId(product.categoryId);
     setQuantity(product.unit);
     setProductQuery("");
+    clearFieldError("item");
+    clearFieldError("quantity");
     clearSubmitError();
   };
 
@@ -224,6 +259,10 @@ export default function ReportPriceScreen() {
       });
 
       if (!result.ok) {
+        if (result.field) {
+          setFieldErrors({ [result.field]: result.error });
+          scrollToField(result.field);
+        }
         if (result.title === "Report not sent") {
           setSubmitError(result.error);
         }
@@ -231,6 +270,7 @@ export default function ReportPriceScreen() {
         return;
       }
 
+      setFieldErrors({});
       hasSubmittedRef.current = true;
 
       if (result.shopCreated) {
@@ -268,6 +308,18 @@ export default function ReportPriceScreen() {
     }
   };
 
+  const renderFieldError = (message) =>
+    message ? (
+      <View style={styles.fieldErrorRow} accessibilityRole="alert">
+        <Ionicons
+          name="alert-circle-outline"
+          size={15}
+          color={colors.dangerText}
+        />
+        <Text style={styles.fieldErrorText}>{message}</Text>
+      </View>
+    ) : null;
+
   return (
     <SafeAreaView style={styles.safeArea} edges={["top"]}>
       <KeyboardAvoidingView
@@ -300,7 +352,11 @@ export default function ReportPriceScreen() {
         </View>
 
         <ScrollView
-          contentContainerStyle={styles.scrollContent}
+          ref={scrollViewRef}
+          contentContainerStyle={[
+            styles.scrollContent,
+            { paddingBottom: Math.max(insets.bottom + 24, Spacing.five) },
+          ]}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
         >
@@ -315,7 +371,16 @@ export default function ReportPriceScreen() {
               </View>
             </View>
 
-            <View style={[styles.card, Shadows?.card]}>
+            <View
+              onLayout={(event) => {
+                sectionOffsetsRef.current.item = event.nativeEvent.layout.y;
+              }}
+              style={[
+                styles.card,
+                Shadows?.card,
+                fieldErrors.item && styles.cardError,
+              ]}
+            >
               <View style={styles.stepHeader}>
                 <View style={styles.stepBadge}>
                   <Text style={styles.stepBadgeText}>1</Text>
@@ -327,6 +392,8 @@ export default function ReportPriceScreen() {
                   </Text>
                 </View>
               </View>
+
+              {renderFieldError(fieldErrors.item)}
 
               {selectedProduct ? (
                 <View style={styles.selectedPill}>
@@ -358,6 +425,10 @@ export default function ReportPriceScreen() {
                 <Pressable
                   onPress={() => handleSelectCategory(ALL_CATEGORIES_ID)}
                   disabled={submitting}
+                  accessibilityRole="button"
+                  accessibilityState={{
+                    selected: selectedCategoryId === ALL_CATEGORIES_ID,
+                  }}
                   style={[
                     styles.catChip,
                     selectedCategoryId === ALL_CATEGORIES_ID &&
@@ -382,6 +453,8 @@ export default function ReportPriceScreen() {
                       key={category.id}
                       onPress={() => handleSelectCategory(category.id)}
                       disabled={submitting}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: isActive }}
                       style={[
                         styles.catChip,
                         isActive && styles.catChipActive,
@@ -409,6 +482,8 @@ export default function ReportPriceScreen() {
                         key={product.id}
                         onPress={() => handleSelectProduct(product)}
                         disabled={submitting}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: isSelected }}
                         style={[
                           styles.choiceChip,
                           isSelected && styles.choiceChipSelected,
@@ -431,14 +506,27 @@ export default function ReportPriceScreen() {
                   <Text style={styles.inlineEmptyText}>
                     No product matches &ldquo;{productQuery.trim()}&rdquo;.
                   </Text>
-                  <Pressable onPress={() => setProductQuery("")}>
+                  <Pressable
+                    onPress={() => setProductQuery("")}
+                    style={styles.inlineActionBtn}
+                    accessibilityRole="button"
+                  >
                     <Text style={styles.inlineLinkText}>Clear search</Text>
                   </Pressable>
                 </View>
               )}
             </View>
 
-            <View style={[styles.card, Shadows?.card]}>
+            <View
+              onLayout={(event) => {
+                sectionOffsetsRef.current.shop = event.nativeEvent.layout.y;
+              }}
+              style={[
+                styles.card,
+                Shadows?.card,
+                fieldErrors.shop && styles.cardError,
+              ]}
+            >
               <View style={styles.stepHeader}>
                 <View style={styles.stepBadge}>
                   <Text style={styles.stepBadgeText}>2</Text>
@@ -451,6 +539,8 @@ export default function ReportPriceScreen() {
                 </View>
               </View>
 
+              {renderFieldError(fieldErrors.shop)}
+
               {shopsLoading ? (
                 <View style={styles.inlineStatus}>
                   <ActivityIndicator size="small" color={colors.secondary} />
@@ -459,7 +549,11 @@ export default function ReportPriceScreen() {
               ) : shopsError ? (
                 <View style={styles.shopErrorBox}>
                   <Text style={styles.shopErrorText}>{shopsError}</Text>
-                  <Pressable style={styles.retryLink} onPress={loadShops}>
+                  <Pressable
+                    style={styles.retryLink}
+                    onPress={loadShops}
+                    accessibilityRole="button"
+                  >
                     <Text style={styles.retryLinkText}>Try again</Text>
                   </Pressable>
                 </View>
@@ -489,9 +583,12 @@ export default function ReportPriceScreen() {
                       key={shopItem.id}
                       onPress={() => {
                         setSelectedShop(shop);
+                        clearFieldError("shop");
                         clearSubmitError();
                       }}
                       disabled={submitting}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: isSelected }}
                       style={[
                         styles.choiceChip,
                         isSelected && styles.choiceChipSelected,
@@ -512,9 +609,12 @@ export default function ReportPriceScreen() {
                 <Pressable
                   onPress={() => {
                     setSelectedShop("Other Shop");
+                    clearFieldError("shop");
                     clearSubmitError();
                   }}
                   disabled={submitting}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: isOtherShop }}
                   style={[
                     styles.choiceChip,
                     styles.otherShopChip,
@@ -523,7 +623,7 @@ export default function ReportPriceScreen() {
                 >
                   <Ionicons
                     name="add-circle-outline"
-                    size={14}
+                    size={16}
                     color={isOtherShop ? colors.primary : colors.secondary}
                   />
                   <Text
@@ -542,7 +642,11 @@ export default function ReportPriceScreen() {
                   <Text style={styles.inlineEmptyText}>
                     No shop matches &ldquo;{shopQuery.trim()}&rdquo;.
                   </Text>
-                  <Pressable onPress={() => setShopQuery("")}>
+                  <Pressable
+                    onPress={() => setShopQuery("")}
+                    style={styles.inlineActionBtn}
+                    accessibilityRole="button"
+                  >
                     <Text style={styles.inlineLinkText}>Clear search</Text>
                   </Pressable>
                 </View>
@@ -551,30 +655,54 @@ export default function ReportPriceScreen() {
               {isOtherShop ? (
                 <View style={styles.inputGroup}>
                   <Text style={styles.inputLabel}>New Shop Name</Text>
-                  <View style={styles.inputContainer}>
+                  <View
+                    style={[
+                      styles.inputContainer,
+                      focusedInput === "newShop" &&
+                        styles.inputContainerFocused,
+                      fieldErrors.shop && styles.inputContainerError,
+                    ]}
+                  >
                     <Ionicons
                       name="storefront-outline"
                       size={19}
-                      color={colors.muted}
+                      color={
+                        focusedInput === "newShop"
+                          ? colors.secondary
+                          : colors.mutedText
+                      }
                     />
                     <TextInput
                       style={styles.input}
                       placeholder="Enter new shop name"
-                      placeholderTextColor={colors.muted}
+                      placeholderTextColor={colors.mutedText}
                       value={newShopName}
+                      onFocus={() => setFocusedInput("newShop")}
+                      onBlur={() => setFocusedInput(null)}
                       onChangeText={(text) => {
                         setNewShopName(text);
+                        clearFieldError("shop");
                         clearSubmitError();
                       }}
                       editable={!submitting}
                       autoCapitalize="words"
+                      accessibilityLabel="New shop name"
                     />
                   </View>
                 </View>
               ) : null}
             </View>
 
-            <View style={[styles.card, Shadows?.card]}>
+            <View
+              onLayout={(event) => {
+                sectionOffsetsRef.current.details = event.nativeEvent.layout.y;
+              }}
+              style={[
+                styles.card,
+                Shadows?.card,
+                (fieldErrors.quantity || fieldErrors.price) && styles.cardError,
+              ]}
+            >
               <View style={styles.stepHeader}>
                 <View style={styles.stepBadge}>
                   <Text style={styles.stepBadgeText}>3</Text>
@@ -589,24 +717,40 @@ export default function ReportPriceScreen() {
 
               <View style={styles.inputGroup}>
                 <Text style={styles.inputLabel}>Quantity</Text>
-                <View style={styles.inputContainer}>
+                <View
+                  style={[
+                    styles.inputContainer,
+                    focusedInput === "quantity" && styles.inputContainerFocused,
+                    fieldErrors.quantity && styles.inputContainerError,
+                  ]}
+                >
                   <Ionicons
                     name="scale-outline"
                     size={19}
-                    color={colors.muted}
+                    color={
+                      focusedInput === "quantity"
+                        ? colors.secondary
+                        : colors.mutedText
+                    }
                   />
                   <TextInput
                     style={styles.input}
                     placeholder="e.g. 1 kg, 500 g, 1 litre"
-                    placeholderTextColor={colors.muted}
+                    placeholderTextColor={colors.mutedText}
                     value={quantity}
+                    onFocus={() => setFocusedInput("quantity")}
+                    onBlur={() => setFocusedInput(null)}
                     onChangeText={(text) => {
                       setQuantity(text);
+                      clearFieldError("quantity");
                       clearSubmitError();
                     }}
                     editable={!submitting}
+                    accessibilityLabel="Quantity bought"
                   />
                 </View>
+
+                {renderFieldError(fieldErrors.quantity)}
 
                 <View style={styles.presetRow}>
                   {quantityPresets.map((preset) => {
@@ -617,9 +761,12 @@ export default function ReportPriceScreen() {
                         key={preset}
                         onPress={() => {
                           setQuantity(preset);
+                          clearFieldError("quantity");
                           clearSubmitError();
                         }}
                         disabled={submitting}
+                        accessibilityRole="button"
+                        accessibilityState={{ selected: isPresetActive }}
                         style={[
                           styles.presetChip,
                           isPresetActive && styles.presetChipActive,
@@ -641,25 +788,40 @@ export default function ReportPriceScreen() {
 
               <View style={styles.inputGroup}>
                 <Text style={styles.inputLabel}>Price Paid (PKR)</Text>
-                <View style={styles.inputContainer}>
+                <View
+                  style={[
+                    styles.inputContainer,
+                    focusedInput === "price" && styles.inputContainerFocused,
+                    fieldErrors.price && styles.inputContainerError,
+                  ]}
+                >
                   <Text style={styles.currencyPrefix}>Rs.</Text>
                   <TextInput
                     style={styles.priceInput}
                     placeholder="0"
-                    placeholderTextColor={colors.muted}
+                    placeholderTextColor={colors.mutedText}
                     value={price}
+                    onFocus={() => setFocusedInput("price")}
+                    onBlur={() => setFocusedInput(null)}
                     onChangeText={(text) => {
                       setPrice(text);
+                      clearFieldError("price");
                       clearSubmitError();
                     }}
                     editable={!submitting}
                     keyboardType="decimal-pad"
+                    accessibilityLabel="Price paid in Pakistani rupees"
                   />
                 </View>
+
+                {renderFieldError(fieldErrors.price)}
               </View>
 
               {previewNormalized ? (
-                <View style={styles.previewCard}>
+                <View
+                  style={styles.previewCard}
+                  accessibilityLiveRegion="polite"
+                >
                   <View style={styles.previewIcon}>
                     <Ionicons
                       name="calculator-outline"
@@ -685,7 +847,7 @@ export default function ReportPriceScreen() {
             </View>
 
             {submitError ? (
-              <View style={styles.errorBanner}>
+              <View style={styles.errorBanner} accessibilityRole="alert">
                 <Ionicons
                   name="alert-circle-outline"
                   size={20}
@@ -708,6 +870,7 @@ export default function ReportPriceScreen() {
               onPress={handleSubmit}
               disabled={submitting}
               accessibilityRole="button"
+              accessibilityState={{ disabled: submitting, busy: submitting }}
             >
               {submitting ? (
                 <>
@@ -756,11 +919,11 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     paddingHorizontal: Spacing.three,
     paddingVertical: 13,
-    gap: 12,
+    gap: Spacing.two + 4,
   },
   backButton: {
-    width: 40,
-    height: 40,
+    width: TouchTarget.min,
+    height: TouchTarget.min,
     borderRadius: 12,
     backgroundColor: colors.lightGreen,
     alignItems: "center",
@@ -771,23 +934,22 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   headerTitle: {
-    fontSize: 18,
+    fontSize: Typography.title,
     fontWeight: "800",
     color: colors.primary,
   },
   headerSubtitle: {
-    fontSize: 11,
-    color: colors.muted,
-    marginTop: 1,
+    fontSize: Typography.caption,
+    color: colors.mutedText,
+    marginTop: Spacing.half,
   },
   headerSpacer: {
-    width: 40,
+    width: TouchTarget.min,
   },
   scrollContent: {
     alignItems: "center",
     paddingHorizontal: Spacing.three,
     paddingTop: Spacing.three,
-    paddingBottom: Spacing.five,
   },
   bodyWrapper: {
     width: "100%",
@@ -797,7 +959,7 @@ const styles = StyleSheet.create({
   areaBanner: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
+    gap: Spacing.two + 4,
     backgroundColor: colors.lightGreen,
     borderWidth: 1,
     borderColor: colors.accent,
@@ -816,7 +978,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   areaBannerLabel: {
-    fontSize: 11,
+    fontSize: Typography.caption,
     fontWeight: "600",
     color: colors.secondary,
   },
@@ -832,7 +994,11 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     borderRadius: Radii.lg,
     padding: 15,
-    gap: 12,
+    gap: Spacing.two + 4,
+  },
+  cardError: {
+    borderColor: colors.dangerBorder,
+    borderWidth: 1.5,
   },
   stepHeader: {
     flexDirection: "row",
@@ -848,7 +1014,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   stepBadgeText: {
-    fontSize: 13,
+    fontSize: Typography.subtitle,
     fontWeight: "800",
     color: colors.white,
   },
@@ -861,9 +1027,25 @@ const styles = StyleSheet.create({
     color: colors.primary,
   },
   stepSubtitle: {
-    fontSize: 12,
-    color: colors.muted,
+    fontSize: Typography.caption,
+    color: colors.mutedText,
     marginTop: 1,
+  },
+  fieldErrorRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: colors.dangerBg,
+    borderRadius: Radii.sm,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
+  fieldErrorText: {
+    flex: 1,
+    fontSize: Typography.caption,
+    fontWeight: "600",
+    color: colors.dangerText,
+    lineHeight: 17,
   },
   selectedPill: {
     flexDirection: "row",
@@ -872,21 +1054,23 @@ const styles = StyleSheet.create({
     backgroundColor: colors.lightGreen,
     borderRadius: Radii.sm,
     paddingHorizontal: 10,
-    paddingVertical: 8,
+    paddingVertical: 9,
   },
   selectedPillText: {
-    fontSize: 13,
+    fontSize: Typography.subtitle,
     fontWeight: "700",
     color: colors.primary,
     flex: 1,
   },
   categoryChipsScroll: {
-    gap: 7,
+    gap: 8,
     paddingVertical: 2,
   },
   catChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    minHeight: TouchTarget.min,
+    justifyContent: "center",
+    paddingHorizontal: 14,
+    paddingVertical: 8,
     borderRadius: Radii.pill,
     backgroundColor: colors.background,
     borderWidth: 1,
@@ -897,7 +1081,7 @@ const styles = StyleSheet.create({
     borderColor: colors.primary,
   },
   catChipText: {
-    fontSize: 12,
+    fontSize: Typography.caption,
     fontWeight: "600",
     color: colors.text,
   },
@@ -908,10 +1092,12 @@ const styles = StyleSheet.create({
   chipsWrap: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: 8,
+    gap: Spacing.two,
   },
   choiceChip: {
-    paddingHorizontal: 12,
+    minHeight: TouchTarget.min,
+    justifyContent: "center",
+    paddingHorizontal: 13,
     paddingVertical: 9,
     borderRadius: Radii.sm,
     backgroundColor: colors.background,
@@ -931,7 +1117,7 @@ const styles = StyleSheet.create({
     borderStyle: "solid",
   },
   choiceChipText: {
-    fontSize: 12,
+    fontSize: Typography.subtitle,
     fontWeight: "600",
     color: colors.text,
   },
@@ -946,65 +1132,73 @@ const styles = StyleSheet.create({
     gap: 10,
     backgroundColor: colors.background,
     borderRadius: Radii.sm,
-    padding: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
   },
   inlineEmptyText: {
     flex: 1,
-    fontSize: 12,
-    color: colors.muted,
+    fontSize: Typography.caption,
+    color: colors.mutedText,
+  },
+  inlineActionBtn: {
+    minHeight: TouchTarget.min,
+    justifyContent: "center",
+    paddingHorizontal: 6,
   },
   inlineLinkText: {
-    fontSize: 12,
+    fontSize: Typography.caption,
     fontWeight: "700",
     color: colors.secondary,
   },
   inlineStatus: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
+    gap: Spacing.two,
   },
   inlineStatusText: {
-    fontSize: 12,
-    color: colors.muted,
+    fontSize: Typography.caption,
+    color: colors.mutedText,
   },
   emptyShopsHint: {
-    fontSize: 12,
-    color: colors.muted,
-    lineHeight: 17,
+    fontSize: Typography.caption,
+    color: colors.mutedText,
+    lineHeight: 18,
   },
   shopErrorBox: {
     backgroundColor: colors.dangerBg,
     borderRadius: Radii.sm,
-    padding: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    gap: 8,
+    gap: Spacing.two,
   },
   shopErrorText: {
     flex: 1,
-    fontSize: 12,
+    fontSize: Typography.caption,
     color: colors.dangerText,
   },
   retryLink: {
-    paddingHorizontal: 8,
-    paddingVertical: 4,
+    minHeight: TouchTarget.min,
+    justifyContent: "center",
+    paddingHorizontal: 10,
   },
   retryLinkText: {
-    fontSize: 12,
+    fontSize: Typography.caption,
     fontWeight: "700",
     color: colors.primary,
   },
   inputGroup: {
-    gap: 8,
+    gap: Spacing.two,
   },
   inputLabel: {
-    fontSize: 13,
+    fontSize: Typography.subtitle,
     fontWeight: "700",
     color: colors.primary,
   },
   inputContainer: {
-    minHeight: 48,
+    minHeight: TouchTarget.min + 4,
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
@@ -1014,11 +1208,26 @@ const styles = StyleSheet.create({
     borderRadius: Radii.md,
     backgroundColor: colors.white,
   },
+  inputContainerFocused: {
+    borderColor: colors.secondary,
+    borderWidth: 1.5,
+  },
+  inputContainerError: {
+    borderColor: colors.dangerText,
+    borderWidth: 1.5,
+  },
   input: {
     flex: 1,
-    fontSize: 14,
+    minHeight: TouchTarget.min,
+    fontSize: Typography.body,
     color: colors.text,
-    paddingVertical: 11,
+    paddingVertical: 10,
+    ...Platform.select({
+      web: {
+        outlineStyle: "none",
+      },
+      default: {},
+    }),
   },
   currencyPrefix: {
     fontSize: 15,
@@ -1027,19 +1236,29 @@ const styles = StyleSheet.create({
   },
   priceInput: {
     flex: 1,
-    fontSize: 16,
+    minHeight: TouchTarget.min,
+    fontSize: Typography.price,
     fontWeight: "700",
     color: colors.primary,
-    paddingVertical: 11,
+    paddingVertical: 10,
+    ...Typography.tabularNums,
+    ...Platform.select({
+      web: {
+        outlineStyle: "none",
+      },
+      default: {},
+    }),
   },
   presetRow: {
     flexDirection: "row",
     flexWrap: "wrap",
-    gap: 7,
+    gap: Spacing.two,
   },
   presetChip: {
-    paddingHorizontal: 10,
-    paddingVertical: 6,
+    minHeight: TouchTarget.min,
+    justifyContent: "center",
+    paddingHorizontal: 13,
+    paddingVertical: 8,
     borderRadius: Radii.pill,
     backgroundColor: colors.background,
     borderWidth: 1,
@@ -1050,9 +1269,10 @@ const styles = StyleSheet.create({
     borderColor: colors.secondary,
   },
   presetChipText: {
-    fontSize: 11,
+    fontSize: Typography.caption,
     fontWeight: "600",
-    color: colors.muted,
+    color: colors.mutedText,
+    ...Typography.tabularNums,
   },
   presetChipTextActive: {
     color: colors.primary,
@@ -1061,7 +1281,7 @@ const styles = StyleSheet.create({
   previewCard: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
+    gap: Spacing.two + 4,
     backgroundColor: colors.lightGreen,
     borderWidth: 1,
     borderColor: colors.accent,
@@ -1081,7 +1301,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   previewLabel: {
-    fontSize: 11,
+    fontSize: Typography.caption,
     fontWeight: "600",
     color: colors.secondary,
   },
@@ -1090,9 +1310,10 @@ const styles = StyleSheet.create({
     fontWeight: "800",
     color: colors.primary,
     marginTop: 1,
+    ...Typography.tabularNums,
   },
   previewUnit: {
-    fontSize: 13,
+    fontSize: Typography.subtitle,
     fontWeight: "600",
     color: colors.secondary,
   },
@@ -1102,7 +1323,7 @@ const styles = StyleSheet.create({
     gap: 10,
     backgroundColor: colors.dangerBg,
     borderWidth: 1,
-    borderColor: "#E5B4AE",
+    borderColor: colors.dangerBorder,
     borderRadius: Radii.md,
     padding: 13,
   },
@@ -1110,12 +1331,12 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   errorBannerTitle: {
-    fontSize: 13,
+    fontSize: Typography.subtitle,
     fontWeight: "800",
     color: colors.dangerText,
   },
   errorBannerBody: {
-    fontSize: 12,
+    fontSize: Typography.caption,
     color: colors.dangerText,
     marginTop: 2,
     lineHeight: 17,
@@ -1140,8 +1361,8 @@ const styles = StyleSheet.create({
   },
   footerNote: {
     textAlign: "center",
-    color: colors.muted,
-    fontSize: 12,
+    color: colors.mutedText,
+    fontSize: Typography.caption,
     lineHeight: 18,
     marginTop: 2,
   },

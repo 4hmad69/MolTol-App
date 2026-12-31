@@ -14,8 +14,10 @@ export const Colors = {
     background: "#F8F5ED",
     backgroundElement: "#FFFFFF",
     backgroundSelected: "#EAF0E5",
-    muted: "#737A70",
-    textSecondary: "#737A70",
+    muted: "#555D53",
+    mutedText: "#555D53",
+    textSecondary: "#555D53",
+    mutedDecorative: "#737A70",
     white: "#FFFFFF",
     border: "#E7E1D5",
     successBg: "#E6F0E5",
@@ -24,6 +26,7 @@ export const Colors = {
     warningText: "#956300",
     dangerBg: "#FCE9E6",
     dangerText: "#A33D32",
+    dangerBorder: "#E5B4AE",
     pending: "#FFF2D9",
     pendingText: "#956300",
     approved: "#E6F0E5",
@@ -43,7 +46,9 @@ export const Colors = {
     backgroundElement: "#223128",
     backgroundSelected: "#2C4234",
     muted: "#B2B8AA",
+    mutedText: "#B2B8AA",
     textSecondary: "#B2B8AA",
+    mutedDecorative: "#B2B8AA",
     white: "#FFFFFF",
     border: "#3A4A3D",
     successBg: "#263D30",
@@ -52,6 +57,7 @@ export const Colors = {
     warningText: "#F4D58C",
     dangerBg: "#482C29",
     dangerText: "#F2B0A5",
+    dangerBorder: "#7B453F",
     pending: "#493C24",
     pendingText: "#F4D58C",
     approved: "#263D30",
@@ -84,6 +90,18 @@ export const Fonts = Platform.select({
   },
 });
 
+export const Typography = {
+  caption: 12,
+  body: 14,
+  subtitle: 13,
+  title: 18,
+  price: 17,
+  heroPrice: 32,
+  tabularNums: {
+    fontVariant: ["tabular-nums"] as ("tabular-nums")[],
+  },
+} as const;
+
 export const Spacing = {
   half: 2,
   one: 4,
@@ -92,6 +110,10 @@ export const Spacing = {
   four: 24,
   five: 32,
   six: 64,
+} as const;
+
+export const TouchTarget = {
+  min: 44,
 } as const;
 
 export const BottomTabInset = Platform.select({ ios: 50, android: 80 }) ?? 0;
