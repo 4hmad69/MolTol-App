@@ -1,8 +1,9 @@
 
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -12,8 +13,8 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Colors, MaxContentWidth, Spacing } from '@/constants/theme';
-import { areas, defaultArea } from '@/data/catalog';
-import { getSingleParam } from '@/data/models';
+import { defaultArea, getSingleParam } from '@/data';
+import { fetchAreas, supabase } from '@/lib';
 
 const colors = Colors.light;
 
@@ -22,6 +23,26 @@ export default function ChooseAreaScreen() {
   const { area } = useLocalSearchParams();
   const initialArea = getSingleParam(area, defaultArea.name);
   const [selectedArea, setSelectedArea] = useState(initialArea);
+  const [areas, setAreas] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState(null);
+
+  const loadAreas = useCallback(async () => {
+    setLoading(true);
+    setErrorMessage(null);
+    const result = await fetchAreas(supabase);
+    if (result.error) {
+      setAreas([]);
+      setErrorMessage(result.errorMessage);
+    } else {
+      setAreas(result.data);
+    }
+    setLoading(false);
+  }, []);
+
+  useEffect(() => {
+    loadAreas();
+  }, [loadAreas]);
 
   const confirmArea = () => {
     router.replace({
@@ -64,49 +85,76 @@ export default function ChooseAreaScreen() {
             </Text>
           </View>
 
-          <View style={styles.areaList}>
-            {areas.map((areaItem) => {
-              const isSelected = selectedArea === areaItem.name;
+          {loading ? (
+            <View style={styles.stateContainer}>
+              <ActivityIndicator size="large" color={colors.secondary} />
+              <Text style={styles.stateText}>Loading areas</Text>
+            </View>
+          ) : errorMessage ? (
+            <View style={styles.errorCard}>
+              <Ionicons
+                name="cloud-offline-outline"
+                size={28}
+                color={colors.dangerText}
+              />
+              <Text style={styles.errorTitle}>{errorMessage}</Text>
+              <Pressable style={styles.retryButton} onPress={loadAreas}>
+                <Text style={styles.retryButtonText}>Try again</Text>
+              </Pressable>
+            </View>
+          ) : (
+            <View style={styles.areaList}>
+              {areas.map((areaItem) => {
+                const isSelected = selectedArea === areaItem.name;
 
-              return (
-                <Pressable
-                  key={areaItem.id}
-                  style={[
-                    styles.areaItem,
-                    isSelected && styles.selectedAreaItem,
-                  ]}
-                  onPress={() => setSelectedArea(areaItem.name)}
-                >
-                  <View style={styles.areaLeft}>
+                return (
+                  <Pressable
+                    key={areaItem.id}
+                    style={[
+                      styles.areaItem,
+                      isSelected && styles.selectedAreaItem,
+                    ]}
+                    onPress={() => setSelectedArea(areaItem.name)}
+                  >
+                    <View style={styles.areaLeft}>
+                      <Ionicons
+                        name="location-outline"
+                        size={21}
+                        color={isSelected ? colors.secondary : colors.textSecondary}
+                      />
+
+                      <Text
+                        style={[
+                          styles.areaName,
+                          isSelected && styles.selectedAreaName,
+                        ]}
+                      >
+                        {areaItem.name}
+                      </Text>
+                    </View>
+
                     <Ionicons
-                      name="location-outline"
+                      name={isSelected ? 'radio-button-on' : 'radio-button-off'}
                       size={21}
-                      color={isSelected ? colors.secondary : colors.textSecondary}
+                      color={isSelected ? colors.secondary : colors.muted}
                     />
-
-                    <Text
-                      style={[
-                        styles.areaName,
-                        isSelected && styles.selectedAreaName,
-                      ]}
-                    >
-                      {areaItem.name}
-                    </Text>
-                  </View>
-
-                  <Ionicons
-                    name={isSelected ? 'radio-button-on' : 'radio-button-off'}
-                    size={21}
-                    color={isSelected ? colors.secondary : colors.muted}
-                  />
-                </Pressable>
-              );
-            })}
-          </View>
+                  </Pressable>
+                );
+              })}
+            </View>
+          )}
         </ScrollView>
 
         <View style={styles.bottomSection}>
-          <Pressable style={styles.continueButton} onPress={confirmArea}>
+          <Pressable
+            style={[
+              styles.continueButton,
+              (loading || Boolean(errorMessage) || areas.length === 0) &&
+                styles.continueButtonDisabled,
+            ]}
+            disabled={loading || Boolean(errorMessage) || areas.length === 0}
+            onPress={confirmArea}
+          >
             <Text style={styles.continueButtonText}>Continue</Text>
             <Ionicons
               name="arrow-forward"
@@ -248,6 +296,50 @@ const styles = StyleSheet.create({
   continueButtonText: {
     color: colors.white,
     fontSize: 14,
+    fontWeight: '700',
+  },
+  continueButtonDisabled: {
+    opacity: 0.6,
+  },
+  stateContainer: {
+    width: '100%',
+    maxWidth: MaxContentWidth,
+    paddingVertical: Spacing.six,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 12,
+  },
+  stateText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: colors.textSecondary,
+  },
+  errorCard: {
+    width: '100%',
+    maxWidth: MaxContentWidth,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 12,
+    padding: Spacing.four,
+    alignItems: 'center',
+    gap: 12,
+  },
+  errorTitle: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: colors.dangerText,
+    textAlign: 'center',
+  },
+  retryButton: {
+    backgroundColor: colors.secondary,
+    borderRadius: 9,
+    paddingVertical: 11,
+    paddingHorizontal: 22,
+  },
+  retryButtonText: {
+    color: colors.white,
+    fontSize: 13,
     fontWeight: '700',
   },
 });

@@ -5,6 +5,17 @@ export {
   isSessionExpired,
 } from './auth.js';
 export {
+  LOAD_PRICES_ERROR_MESSAGE,
+  fetchAreaReports,
+  fetchAreas,
+  fetchCategories,
+  fetchHomePriceData,
+  fetchItemPriceData,
+  fetchProducts,
+  getFriendlyLoadErrorMessage,
+  mapDbReportToCalculationReport,
+} from './priceQueries.js';
+export {
   fetchShopsForArea,
   findOrCreateShop,
   getFriendlyReportErrorMessage,

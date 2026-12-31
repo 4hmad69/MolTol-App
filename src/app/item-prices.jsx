@@ -1,21 +1,22 @@
 
 import { Ionicons } from '@expo/vector-icons';
-import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useMemo } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import { useCallback, useState } from 'react';
+import {
+  ActivityIndicator,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Colors, MaxContentWidth, Spacing } from '@/constants/theme';
-import {
-  DEMO_DATA_NOTICE,
-  defaultArea,
-  defaultProduct,
-  demoReports,
-  findProduct,
-  getAreaByName,
-  getSingleParam,
-} from '@/data';
-import { formatCurrency, summarizeProductPrices } from '@/utils';
+import { defaultArea, defaultProduct, getSingleParam } from '@/data';
+import { fetchItemPriceData, supabase } from '@/lib';
+import { formatCurrency } from '@/utils';
 
 const colors = Colors.light;
 
@@ -23,26 +24,60 @@ export default function ItemPricesScreen() {
   const router = useRouter();
   const { item, area } = useLocalSearchParams();
 
-  const itemParam = getSingleParam(item);
+  const itemParam = getSingleParam(item, defaultProduct.name);
   const areaParam = getSingleParam(area, defaultArea.name);
-  const currentArea = getAreaByName(areaParam) || defaultArea;
-  const product = findProduct(itemParam) || defaultProduct;
-  const productName = product.name;
-  const unitLabel = `1 ${product.comparisonUnit}`;
 
-  const priceSummary = useMemo(
-    () =>
-      summarizeProductPrices(demoReports, {
-        areaId: currentArea.id,
-        productId: product.id,
-      }),
-    [currentArea.id, product.id]
+  const [itemData, setItemData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [errorMessage, setErrorMessage] = useState(null);
+
+  const loadItemPrices = useCallback(
+    async ({ isRefresh = false } = {}) => {
+      if (isRefresh) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
+      }
+      setErrorMessage(null);
+
+      const result = await fetchItemPriceData(supabase, {
+        areaName: areaParam,
+        productIdentifier: itemParam,
+      });
+
+      if (!result.ok) {
+        setItemData(null);
+        setErrorMessage(result.errorMessage);
+      } else {
+        setItemData(result);
+      }
+
+      if (isRefresh) {
+        setRefreshing(false);
+      } else {
+        setLoading(false);
+      }
+    },
+    [areaParam, itemParam]
   );
 
-  const sortedShops = priceSummary.shops;
-  const reportCount = priceSummary.validReportCount;
-  const usualPrice = priceSummary.usualPrice;
-  const hasEnoughReports = priceSummary.hasEnoughReports;
+  useFocusEffect(
+    useCallback(() => {
+      loadItemPrices();
+    }, [loadItemPrices])
+  );
+
+  const product = itemData?.product || null;
+  const currentAreaName = itemData?.area?.name || areaParam;
+  const productName = product?.name || itemParam;
+  const unitLabel = product ? `1 ${product.comparisonUnit}` : '';
+
+  const priceSummary = itemData?.summary || null;
+  const sortedShops = priceSummary?.shops || [];
+  const reportCount = priceSummary?.validReportCount || 0;
+  const usualPrice = priceSummary?.usualPrice ?? null;
+  const hasEnoughReports = Boolean(priceSummary?.hasEnoughReports);
 
   const formatPrice = (price) => formatCurrency(price);
 
@@ -53,7 +88,7 @@ export default function ItemPricesScreen() {
       pathname: '/report-price',
       params: {
         item: productName,
-        area: currentArea.name,
+        area: currentAreaName,
       },
     });
   };
@@ -75,132 +110,168 @@ export default function ItemPricesScreen() {
           style={styles.scrollView}
           contentContainerStyle={styles.content}
           showsVerticalScrollIndicator={false}
-        >
-          <View style={styles.productHeading}>
-            <View style={styles.productIcon}>
-              <Ionicons
-                name="basket-outline"
-                size={30}
-                color={colors.secondary}
-              />
-            </View>
-
-            <Text style={styles.productName}>{productName}</Text>
-
-            <Text style={styles.productUnit}>Price per {unitLabel}</Text>
-
-            <View style={styles.areaBadge}>
-              <Ionicons
-                name="location-outline"
-                size={15}
-                color={colors.secondary}
-              />
-              <Text style={styles.areaBadgeText}>{currentArea.name}</Text>
-            </View>
-          </View>
-
-          <View style={styles.usualPriceCard}>
-            <Text style={styles.usualPriceLabel}>Usual Price</Text>
-
-            {hasEnoughReports ? (
-              <>
-                <Text style={styles.usualPrice}>
-                  {formatPrice(usualPrice)}
-                </Text>
-                <Text style={styles.usualPriceUnit}>per {unitLabel}</Text>
-              </>
-            ) : (
-              <Text style={styles.notEnoughText}>Not enough reports yet</Text>
-            )}
-
-            <View style={styles.reportCountRow}>
-              <Ionicons
-                name="document-text-outline"
-                size={16}
-                color={colors.textSecondary}
-              />
-              <Text style={styles.reportCountText}>
-                Based on {reportCount} reports
-              </Text>
-            </View>
-          </View>
-
-          <View style={styles.shopSection}>
-            <View style={styles.sectionHeading}>
-              <View>
-                <Text style={styles.sectionTitle}>Compare Shops</Text>
-                <Text style={styles.sectionSubtitle}>
-                  Latest prices, cheapest first
-                </Text>
-              </View>
-            </View>
-
-            {sortedShops.length > 0 ? (
-              sortedShops.map((shop) => {
-                const flagged = isAboveUsualPrice(shop);
-
-                return (
-                  <View key={shop.name} style={styles.shopCard}>
-                    <View style={styles.shopTop}>
-                      <View style={styles.shopIcon}>
-                        <Ionicons
-                          name="storefront-outline"
-                          size={23}
-                          color={colors.secondary}
-                        />
-                      </View>
-
-                      <View style={styles.shopDetails}>
-                        <Text style={styles.shopName}>{shop.name}</Text>
-                        <Text style={styles.shopReportCount}>
-                          {shop.reports} recent reports
-                        </Text>
-                      </View>
-
-                      <View style={styles.shopPriceContainer}>
-                        <Text style={styles.shopPrice}>
-                          {formatPrice(shop.price)}
-                        </Text>
-                        <Text style={styles.shopPriceUnit}>
-                          per {unitLabel}
-                        </Text>
-                      </View>
-                    </View>
-
-                    {flagged && (
-                      <View style={styles.warningLabel}>
-                        <Ionicons
-                          name="alert-circle-outline"
-                          size={15}
-                          color={colors.dangerText}
-                        />
-                        <Text style={styles.warningText}>
-                          Above usual price
-                        </Text>
-                      </View>
-                    )}
-                  </View>
-                );
-              })
-            ) : (
-              <View style={styles.emptyState}>
-                <Text style={styles.emptyTitle}>
-                  No reports yet for this item in this area
-                </Text>
-              </View>
-            )}
-          </View>
-
-          <Pressable style={styles.reportButton} onPress={handleReportPrice}>
-            <Ionicons
-              name="add-circle-outline"
-              size={20}
-              color={colors.white}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => loadItemPrices({ isRefresh: true })}
+              tintColor={colors.secondary}
+              colors={[colors.secondary]}
             />
-            <Text style={styles.reportButtonText}>Report a Price</Text>
-          </Pressable>
+          }
+        >
+          {loading ? (
+            <View style={styles.stateContainer}>
+              <ActivityIndicator size="large" color={colors.secondary} />
+              <Text style={styles.stateText}>Loading prices</Text>
+            </View>
+          ) : errorMessage ? (
+            <View style={styles.errorCard}>
+              <Ionicons
+                name="cloud-offline-outline"
+                size={28}
+                color={colors.dangerText}
+              />
+              <Text style={styles.errorTitle}>{errorMessage}</Text>
+              <Pressable
+                style={styles.retryButton}
+                onPress={() => loadItemPrices()}
+              >
+                <Text style={styles.retryButtonText}>Try again</Text>
+              </Pressable>
+            </View>
+          ) : (
+            <>
+              <View style={styles.productHeading}>
+                <View style={styles.productIcon}>
+                  <Ionicons
+                    name="basket-outline"
+                    size={30}
+                    color={colors.secondary}
+                  />
+                </View>
 
-          <Text style={styles.demoNotice}>{DEMO_DATA_NOTICE}</Text>
+                <Text style={styles.productName}>{productName}</Text>
+
+                <Text style={styles.productUnit}>Price per {unitLabel}</Text>
+
+                <View style={styles.areaBadge}>
+                  <Ionicons
+                    name="location-outline"
+                    size={15}
+                    color={colors.secondary}
+                  />
+                  <Text style={styles.areaBadgeText}>{currentAreaName}</Text>
+                </View>
+              </View>
+
+              <View style={styles.usualPriceCard}>
+                <Text style={styles.usualPriceLabel}>Usual Price</Text>
+
+                {hasEnoughReports ? (
+                  <>
+                    <Text style={styles.usualPrice}>
+                      {formatPrice(usualPrice)}
+                    </Text>
+                    <Text style={styles.usualPriceUnit}>per {unitLabel}</Text>
+                  </>
+                ) : (
+                  <Text style={styles.notEnoughText}>
+                    Not enough reports yet
+                  </Text>
+                )}
+
+                <View style={styles.reportCountRow}>
+                  <Ionicons
+                    name="document-text-outline"
+                    size={16}
+                    color={colors.textSecondary}
+                  />
+                  <Text style={styles.reportCountText}>
+                    Based on {reportCount} report{reportCount === 1 ? '' : 's'}
+                  </Text>
+                </View>
+              </View>
+
+              <View style={styles.shopSection}>
+                <View style={styles.sectionHeading}>
+                  <View>
+                    <Text style={styles.sectionTitle}>Compare Shops</Text>
+                    <Text style={styles.sectionSubtitle}>
+                      Latest prices, cheapest first
+                    </Text>
+                  </View>
+                </View>
+
+                {sortedShops.length > 0 ? (
+                  sortedShops.map((shop) => {
+                    const flagged = isAboveUsualPrice(shop);
+
+                    return (
+                      <View key={shop.id || shop.name} style={styles.shopCard}>
+                        <View style={styles.shopTop}>
+                          <View style={styles.shopIcon}>
+                            <Ionicons
+                              name="storefront-outline"
+                              size={23}
+                              color={colors.secondary}
+                            />
+                          </View>
+
+                          <View style={styles.shopDetails}>
+                            <Text style={styles.shopName}>{shop.name}</Text>
+                            <Text style={styles.shopReportCount}>
+                              {shop.recentReports} recent report
+                              {shop.recentReports === 1 ? '' : 's'}
+                            </Text>
+                          </View>
+
+                          <View style={styles.shopPriceContainer}>
+                            <Text style={styles.shopPrice}>
+                              {formatPrice(shop.price)}
+                            </Text>
+                            <Text style={styles.shopPriceUnit}>
+                              per {unitLabel}
+                            </Text>
+                          </View>
+                        </View>
+
+                        {flagged && (
+                          <View style={styles.warningLabel}>
+                            <Ionicons
+                              name="alert-circle-outline"
+                              size={15}
+                              color={colors.dangerText}
+                            />
+                            <Text style={styles.warningText}>
+                              Above usual price
+                            </Text>
+                          </View>
+                        )}
+                      </View>
+                    );
+                  })
+                ) : (
+                  <View style={styles.emptyState}>
+                    <Text style={styles.emptyTitle}>
+                      No reports yet for this item in this area
+                    </Text>
+                  </View>
+                )}
+              </View>
+
+              <Pressable
+                style={styles.reportButton}
+                onPress={handleReportPrice}
+              >
+                <Ionicons
+                  name="add-circle-outline"
+                  size={20}
+                  color={colors.white}
+                />
+                <Text style={styles.reportButtonText}>Report a Price</Text>
+              </Pressable>
+            </>
+          )}
         </ScrollView>
       </View>
     </SafeAreaView>
@@ -449,11 +520,46 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: colors.white,
   },
-  demoNotice: {
-    fontSize: 11,
+  stateContainer: {
+    width: '100%',
+    maxWidth: MaxContentWidth,
+    paddingVertical: Spacing.six,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 12,
+  },
+  stateText: {
+    fontSize: 14,
+    fontWeight: '600',
     color: colors.textSecondary,
-    textAlign: 'center',
+  },
+  errorCard: {
+    width: '100%',
+    maxWidth: MaxContentWidth,
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 12,
+    padding: Spacing.four,
+    alignItems: 'center',
+    gap: 12,
     marginTop: Spacing.three,
-    lineHeight: 16,
+  },
+  errorTitle: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: colors.dangerText,
+    textAlign: 'center',
+  },
+  retryButton: {
+    backgroundColor: colors.secondary,
+    borderRadius: 9,
+    paddingVertical: 11,
+    paddingHorizontal: 22,
+  },
+  retryButtonText: {
+    color: colors.white,
+    fontSize: 13,
+    fontWeight: '700',
   },
 });

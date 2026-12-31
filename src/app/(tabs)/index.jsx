@@ -1,21 +1,21 @@
 import { Ionicons, MaterialCommunityIcons } from "@expo/vector-icons";
-import { useLocalSearchParams, useRouter } from "expo-router";
-import { useEffect, useMemo, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import { useCallback, useEffect, useState } from "react";
+import {
+  ActivityIndicator,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { Colors, MaxContentWidth, Spacing } from "@/constants/theme";
-import {
-  DEMO_DATA_NOTICE,
-  categories,
-  defaultArea,
-  demoReports,
-  featuredProducts,
-  getAreaByName,
-  getProductById,
-  getSingleParam,
-} from "@/data";
-import { formatCurrency, summarizeProductPrices } from "@/utils";
+import { defaultArea, featuredProductNames, getSingleParam } from "@/data";
+import { fetchHomePriceData, supabase } from "@/lib";
+import { formatCurrency } from "@/utils";
 
 const colors = Colors.light;
 
@@ -26,6 +26,11 @@ export default function HomeScreen() {
   const [selectedArea, setSelectedArea] = useState(
     areaParam || defaultArea.name,
   );
+  const [categories, setCategories] = useState([]);
+  const [featuredSummaries, setFeaturedSummaries] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [errorMessage, setErrorMessage] = useState(null);
 
   useEffect(() => {
     if (areaParam) {
@@ -33,21 +38,42 @@ export default function HomeScreen() {
     }
   }, [areaParam]);
 
-  const currentArea = useMemo(
-    () => getAreaByName(selectedArea) || defaultArea,
+  const loadHomeData = useCallback(
+    async ({ isRefresh = false } = {}) => {
+      if (isRefresh) {
+        setRefreshing(true);
+      } else {
+        setLoading(true);
+      }
+      setErrorMessage(null);
+
+      const result = await fetchHomePriceData(supabase, {
+        areaName: selectedArea,
+        featuredProductNames,
+      });
+
+      if (!result.ok) {
+        setCategories([]);
+        setFeaturedSummaries([]);
+        setErrorMessage(result.errorMessage);
+      } else {
+        setCategories(result.categories);
+        setFeaturedSummaries(result.featuredSummaries);
+      }
+
+      if (isRefresh) {
+        setRefreshing(false);
+      } else {
+        setLoading(false);
+      }
+    },
     [selectedArea],
   );
 
-  const featuredSummaries = useMemo(
-    () =>
-      featuredProducts.map((product) => ({
-        product,
-        summary: summarizeProductPrices(demoReports, {
-          areaId: currentArea.id,
-          productId: product.id,
-        }),
-      })),
-    [currentArea.id],
+  useFocusEffect(
+    useCallback(() => {
+      loadHomeData();
+    }, [loadHomeData]),
   );
 
   const openChooseArea = () => {
@@ -82,6 +108,14 @@ export default function HomeScreen() {
         style={styles.scrollView}
         contentContainerStyle={styles.content}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => loadHomeData({ isRefresh: true })}
+            tintColor={colors.secondary}
+            colors={[colors.secondary]}
+          />
+        }
       >
         <View style={styles.header}>
           <View>
@@ -122,99 +156,129 @@ export default function HomeScreen() {
           </Pressable>
         </View>
 
-        <View style={styles.section}>
-          <View style={styles.sectionHeadingRow}>
-            <View>
-              <Text style={styles.sectionTitle}>Categories</Text>
-              <Text style={styles.sectionSubtitle}>
-                Browse prices by grocery category.
-              </Text>
-            </View>
+        {loading ? (
+          <View style={styles.stateContainer}>
+            <ActivityIndicator size="large" color={colors.secondary} />
+            <Text style={styles.stateText}>Loading prices</Text>
           </View>
-
-          <View style={styles.categoryGrid}>
-            {categories.map((category) => {
-              const targetProduct = getProductById(category.defaultProductId);
-              return (
-                <Pressable
-                  key={category.id}
-                  style={styles.categoryCard}
-                  onPress={() =>
-                    openItemPrices(targetProduct ? targetProduct.name : category.name)
-                  }
-                >
-                  <View style={styles.categoryIcon}>
-                    <MaterialCommunityIcons
-                      name={category.icon}
-                      size={29}
-                      color={colors.secondary}
-                    />
-                  </View>
-
-                  <Text style={styles.categoryName}>{category.name}</Text>
-                </Pressable>
-              );
-            })}
-          </View>
-        </View>
-
-        <View style={styles.section}>
-          <View style={styles.sectionHeadingRow}>
-            <View>
-              <Text style={styles.sectionTitle}>Grocery Prices</Text>
-              <Text style={styles.sectionSubtitle}>
-                Usual prices in {selectedArea}.
-              </Text>
-            </View>
-          </View>
-
-          {featuredSummaries.map(({ product, summary }) => (
-            <Pressable
-              key={product.id}
-              style={styles.priceCard}
-              onPress={() => openItemPrices(product.name)}
-            >
-              <View style={styles.priceInfo}>
-                <Text style={styles.productName}>{product.name}</Text>
-                <Text style={styles.productUnit}>
-                  {summary.validReportCount} report
-                  {summary.validReportCount === 1 ? "" : "s"}
-                </Text>
-              </View>
-
-              <View style={styles.priceRight}>
-                <Text style={styles.priceLabel}>Usual price</Text>
-                <Text style={styles.price}>
-                  {summary.hasEnoughReports
-                    ? formatCurrency(summary.usualPrice)
-                    : "Not enough"}
-                </Text>
-                <Text style={styles.priceUnit}>
-                  {summary.hasEnoughReports
-                    ? `per ${product.comparisonUnit}`
-                    : "reports yet"}
-                </Text>
-              </View>
-
+        ) : errorMessage ? (
+          <View style={styles.section}>
+            <View style={styles.errorCard}>
               <Ionicons
-                name="chevron-forward"
-                size={18}
-                color={colors.textSecondary}
+                name="cloud-offline-outline"
+                size={28}
+                color={colors.dangerText}
               />
-            </Pressable>
-          ))}
+              <Text style={styles.errorTitle}>{errorMessage}</Text>
+              <Pressable
+                style={styles.retryButton}
+                onPress={() => loadHomeData()}
+              >
+                <Text style={styles.retryButtonText}>Try again</Text>
+              </Pressable>
+            </View>
+          </View>
+        ) : (
+          <>
+            <View style={styles.section}>
+              <View style={styles.sectionHeadingRow}>
+                <View>
+                  <Text style={styles.sectionTitle}>Categories</Text>
+                  <Text style={styles.sectionSubtitle}>
+                    Browse prices by grocery category.
+                  </Text>
+                </View>
+              </View>
 
-          <Text style={styles.demoNotice}>{DEMO_DATA_NOTICE}</Text>
+              <View style={styles.categoryGrid}>
+                {categories.map((category) => (
+                  <Pressable
+                    key={category.id}
+                    style={styles.categoryCard}
+                    onPress={() =>
+                      category.targetProductName &&
+                      openItemPrices(category.targetProductName)
+                    }
+                  >
+                    <View style={styles.categoryIcon}>
+                      <MaterialCommunityIcons
+                        name={category.icon || "basket-outline"}
+                        size={29}
+                        color={colors.secondary}
+                      />
+                    </View>
 
-          <Pressable style={styles.primaryButton} onPress={openReportPrice}>
-            <Ionicons
-              name="add-circle-outline"
-              size={19}
-              color={colors.white}
-            />
-            <Text style={styles.primaryButtonText}>Report a Price</Text>
-          </Pressable>
-        </View>
+                    <Text style={styles.categoryName}>{category.name}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            </View>
+
+            <View style={styles.section}>
+              <View style={styles.sectionHeadingRow}>
+                <View>
+                  <Text style={styles.sectionTitle}>Grocery Prices</Text>
+                  <Text style={styles.sectionSubtitle}>
+                    Usual prices in {selectedArea}.
+                  </Text>
+                </View>
+              </View>
+
+              {featuredSummaries.length > 0 ? (
+                featuredSummaries.map(({ product, summary }) => (
+                  <Pressable
+                    key={product.id}
+                    style={styles.priceCard}
+                    onPress={() => openItemPrices(product.name)}
+                  >
+                    <View style={styles.priceInfo}>
+                      <Text style={styles.productName}>{product.name}</Text>
+                      <Text style={styles.productUnit}>
+                        {summary.validReportCount} report
+                        {summary.validReportCount === 1 ? "" : "s"}
+                      </Text>
+                    </View>
+
+                    <View style={styles.priceRight}>
+                      <Text style={styles.priceLabel}>Usual price</Text>
+                      <Text style={styles.price}>
+                        {summary.hasEnoughReports
+                          ? formatCurrency(summary.usualPrice)
+                          : "Not enough"}
+                      </Text>
+                      <Text style={styles.priceUnit}>
+                        {summary.hasEnoughReports
+                          ? `per ${product.comparisonUnit}`
+                          : "reports yet"}
+                      </Text>
+                    </View>
+
+                    <Ionicons
+                      name="chevron-forward"
+                      size={18}
+                      color={colors.textSecondary}
+                    />
+                  </Pressable>
+                ))
+              ) : (
+                <View style={styles.emptyCard}>
+                  <Text style={styles.emptyText}>
+                    No grocery items found in {selectedArea}.
+                  </Text>
+                </View>
+              )}
+
+              <Pressable style={styles.primaryButton} onPress={openReportPrice}>
+                <Ionicons
+                  name="add-circle-outline"
+                  size={19}
+                  color={colors.white}
+                />
+                <Text style={styles.primaryButtonText}>Report a Price</Text>
+              </Pressable>
+            </View>
+          </>
+        )}
       </ScrollView>
     </SafeAreaView>
   );
@@ -404,11 +468,56 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: "700",
   },
-  demoNotice: {
-    fontSize: 11,
+  stateContainer: {
+    width: "100%",
+    maxWidth: MaxContentWidth,
+    paddingVertical: Spacing.six,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 12,
+  },
+  stateText: {
+    fontSize: 14,
+    fontWeight: "600",
+    color: colors.textSecondary,
+  },
+  errorCard: {
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 12,
+    padding: Spacing.four,
+    alignItems: "center",
+    gap: 12,
+  },
+  errorTitle: {
+    fontSize: 14,
+    fontWeight: "600",
+    color: colors.dangerText,
+    textAlign: "center",
+  },
+  retryButton: {
+    backgroundColor: colors.secondary,
+    borderRadius: 9,
+    paddingVertical: 11,
+    paddingHorizontal: 22,
+  },
+  retryButtonText: {
+    color: colors.white,
+    fontSize: 13,
+    fontWeight: "700",
+  },
+  emptyCard: {
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 12,
+    padding: Spacing.four,
+    alignItems: "center",
+  },
+  emptyText: {
+    fontSize: 13,
     color: colors.textSecondary,
     textAlign: "center",
-    marginTop: Spacing.two,
-    lineHeight: 16,
   },
 });
